@@ -1,0 +1,136 @@
+@page "/ai/mcp"
+@using Cicd.Web.Admin.Services.Mcp
+@inject McpGatewayClient Gateway
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>MCP tools</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4" Spacing="3">
+    <MudText Typo="Typo.h4">MCP tools</MudText>
+    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">read-only agent surface over the control plane</MudText>
+    <MudSpacer />
+    @if (!_loading)
+    {
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
+                 Color="@(_reachable ? Color.Success : Color.Error)"
+                 Icon="@(_reachable ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)">
+            @(_reachable ? "gateway up" : "gateway unreachable")
+        </MudChip>
+    }
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">Refresh</MudButton>
+</MudStack>
+
+@if (!Gateway.IsConfigured)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        The MCP gateway isn't configured for this environment.
+    </MudAlert>
+}
+else
+{
+    @* ---------- Connect ---------- *@
+    <MudPaper Elevation="1" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" Class="mb-3">Connect an MCP client</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3" Style="color: var(--mud-palette-text-secondary);">
+            Point any MCP client (Claude Code, Claude Desktop, an agent) at the gateway's Streamable-HTTP endpoint.
+            It's read-only — the client can query builds, deploys, SBOM-backed data, and cost, but cannot change anything.
+        </MudText>
+
+        @Snippet("Endpoint", Gateway.PublicUrl)
+        @Snippet("Claude Code (CLI)", $"claude mcp add --transport http cicd {Gateway.PublicUrl}")
+        @Snippet("Claude Desktop (config)", DesktopConfig)
+    </MudPaper>
+
+    @* ---------- Tools ---------- *@
+    <MudPaper Elevation="1" Class="pa-4 mb-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Spacing="2">
+            <MudText Typo="Typo.h6">Available tools</MudText>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_tools.Count</MudChip>
+        </MudStack>
+
+        @if (_loading && _tools.Count == 0)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else if (!_reachable)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                Couldn't reach the gateway to list tools. Is <code>mcp-gateway</code> running?
+            </MudAlert>
+        }
+        else
+        {
+            @foreach (var group in _tools.GroupBy(t => t.Group))
+            {
+                <MudText Typo="Typo.subtitle1" Class="mt-3 mb-1">@group.Key</MudText>
+                <MudSimpleTable Dense="true" Hover="true" Style="font-size:0.9em">
+                    <tbody>
+                        @foreach (var tool in group)
+                        {
+                            <tr>
+                                <td style="font-family:ui-monospace,monospace; width:16rem; vertical-align:top;">@tool.Name</td>
+                                <td style="color:var(--mud-palette-text-secondary);">@tool.Description</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        }
+    </MudPaper>
+}
+
+@code {
+    private IReadOnlyList<McpToolInfo> _tools = [];
+    private bool _reachable;
+    private bool _loading;
+
+    private string DesktopConfig =>
+        "{\n  \"mcpServers\": {\n    \"cicd\": {\n      \"type\": \"http\",\n      \"url\": \"" + Gateway.PublicUrl + "\"\n    }\n  }\n}";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (!Gateway.IsConfigured) return;
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            _reachable = await Gateway.IsReachableAsync();
+            _tools = _reachable ? await Gateway.GetToolsAsync() : [];
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private RenderFragment Snippet(string label, string value) => __builder =>
+    {
+        <div class="mb-3">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
+                <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary);">@label</MudText>
+                <MudTooltip Text="Copy">
+                    <MudIconButton Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small"
+                                   OnClick="@(() => Copy(value))" />
+                </MudTooltip>
+            </MudStack>
+            <MudPaper Outlined="true" Class="pa-2" Style="font-family:ui-monospace,monospace; font-size:0.85em; white-space:pre-wrap; word-break:break-all; background:var(--mud-palette-background-grey);">@value</MudPaper>
+        </div>
+    };
+
+    private async Task Copy(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add("Copied to clipboard", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Couldn't copy — select and copy manually", Severity.Warning);
+        }
+    }
+}

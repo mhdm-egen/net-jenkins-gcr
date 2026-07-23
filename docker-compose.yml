@@ -151,6 +151,9 @@ services:
       Ai__ApiKey: ${AI_API_KEY:-}
       # Metering service — AI token usage is POSTed here for the cost ledger.
       Metering__Api__BaseUrl: "http://metering-api:8080"
+      # MCP gateway — the hub page reads its catalog/health; PublicUrl is shown in connect snippets.
+      Mcp__Gateway__BaseUrl: "http://mcp-gateway:8080"
+      Mcp__Gateway__PublicUrl: "http://localhost:5330/mcp"
     ports:
       - "8090:8080"
     depends_on:
@@ -158,6 +161,7 @@ services:
       - jenkins-api
       - redis
       - metering-api
+      - mcp-gateway
 
   mcp-gateway:
     build:

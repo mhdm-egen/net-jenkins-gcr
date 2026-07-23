@@ -1,3 +1,4 @@
+using Mcp.Gateway;
 using Mcp.Gateway.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +38,9 @@ var app = builder.Build();
 
 app.MapDefaultEndpoints();
 app.MapGet("/", () => Results.Ok(new { name = "Mcp.Gateway", status = "ready", mcp = "/mcp (streamable http, read-only)" }));
+
+// Friendly REST catalog of the MCP tools (for the web-admin MCP page / quick inspection).
+app.MapGet("/tools", () => Results.Ok(McpCatalog.Describe()));
 
 // MCP endpoint (JSON-RPC over Streamable HTTP).
 app.MapMcp("/mcp");

@@ -69,6 +69,7 @@ public static class NavModel
         [
             new("Ask the platform", "ai/ask", Icons.Material.Filled.QuestionAnswer),
             new("Usage & cost", "ai/usage", Icons.Material.Filled.Insights),
+            new("MCP tools",    "ai/mcp",   Icons.Material.Filled.Hub),
         ], []),
         new("ci", "CI", Icons.Material.Filled.Hub,
         [
