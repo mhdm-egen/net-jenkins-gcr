@@ -177,6 +177,9 @@ builder.Services.AddHttpClient<Cicd.Web.Admin.Services.Mcp.McpGatewayClient>(c =
     c.Timeout = TimeSpan.FromSeconds(15);
 });
 
+// MCP playground — web-admin as a real MCP client (connects to the gateway's /mcp endpoint).
+builder.Services.AddScoped<Cicd.Web.Admin.Services.Mcp.McpPlaygroundClient>();
+
 // Export the AI usage meter through the OpenTelemetry pipeline set up by AddServiceDefaults.
 builder.Services.AddOpenTelemetry().WithMetrics(m => m.AddMeter(MeterAiUsageRecorder.MeterName));
 

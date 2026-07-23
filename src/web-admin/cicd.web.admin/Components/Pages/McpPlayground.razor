@@ -1,0 +1,209 @@
+@page "/ai/mcp-playground"
+@using Cicd.Web.Admin.Services.Mcp
+@inject McpPlaygroundClient Mcp
+
+<PageTitle>MCP playground</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4" Spacing="3">
+    <MudText Typo="Typo.h4">MCP playground</MudText>
+    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">run the read-only MCP tools live — the same path an agent uses</MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadToolsAsync">Refresh</MudButton>
+</MudStack>
+
+@if (!Mcp.IsConfigured)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">The MCP gateway isn't configured for this environment.</MudAlert>
+}
+else
+{
+    @if (_error is { Length: > 0 })
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">@_error</MudAlert>
+    }
+
+    @* ---------- Scenarios ---------- *@
+    <MudPaper Elevation="1" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" Class="mb-1">Scenarios</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3" Style="color: var(--mud-palette-text-secondary);">
+            One-click demos — each runs a tool with preset arguments.
+        </MudText>
+        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+                       Disabled="_running" OnClick="@(() => RunScenario("Recent pipeline runs", "list_pipeline_runs", new() { ["take"] = 5L }))">
+                Recent pipeline runs
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+                       Disabled="_running" OnClick="@(() => RunScenario("Cost & activity — last 7 days", "get_meter_totals", new() { ["days"] = 7L }))">
+                Cost &amp; activity (7d)
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+                       Disabled="_running" OnClick="@(() => RunScenario("Environments", "list_environments", new()))">
+                Environments
+            </MudButton>
+        </MudStack>
+    </MudPaper>
+
+    @* ---------- Tool explorer ---------- *@
+    <MudPaper Elevation="1" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" Class="mb-3">Tool explorer</MudText>
+
+        @if (_loadingTools)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudSelect T="McpToolDescriptor" Value="_selected" ValueChanged="OnToolSelected" Label="Tool"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 32rem;"
+                       ToStringFunc="@(t => t is null ? "" : $"{t.Group} · {t.Name}")">
+                @foreach (var tool in _tools)
+                {
+                    <MudSelectItem Value="tool">@tool.Group · @tool.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_selected is { } sel)
+            {
+                <MudText Typo="Typo.body2" Class="mt-2 mb-3" Style="color: var(--mud-palette-text-secondary);">@sel.Description</MudText>
+
+                @if (sel.Params.Count == 0)
+                {
+                    <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">No inputs.</MudText>
+                }
+                else
+                {
+                    <MudStack Spacing="2" Class="mb-2" Style="max-width: 32rem;">
+                        @foreach (var p in sel.Params)
+                        {
+                            @if (p.JsonType is "integer" or "number")
+                            {
+                                <MudNumericField T="double?" Label="@ParamLabel(p)" HelperText="@p.Description"
+                                                 Value="@AsNum(p.Name)" ValueChanged="@(v => SetNum(p, v))"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                            }
+                            else if (p.JsonType == "boolean")
+                            {
+                                <MudSwitch T="bool" Label="@ParamLabel(p)" Color="Color.Primary"
+                                           Value="@AsBool(p.Name)" ValueChanged="@(v => _args[p.Name] = v)" />
+                            }
+                            else
+                            {
+                                <MudTextField T="string" Label="@ParamLabel(p)" HelperText="@p.Description"
+                                              Value="@AsStr(p.Name)" ValueChanged="@(v => SetStr(p, v))"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                            }
+                        }
+                    </MudStack>
+                }
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           Disabled="_running"
+                           OnClick="RunExplorer">
+                    @(_running ? "Running…" : $"Run {sel.Name}")
+                </MudButton>
+            }
+        }
+    </MudPaper>
+
+    @* ---------- Result ---------- *@
+    @if (_running)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_result is { } r)
+    {
+        <MudPaper Elevation="1" Class="pa-4 mb-4">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2" Spacing="2">
+                <MudText Typo="Typo.h6">@_resultLabel</MudText>
+                @if (r.IsError)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">error</MudChip>
+                }
+            </MudStack>
+            <pre style="background:#1e1e1e; color:#d4d4d4; border-radius:4px; padding:0.75rem 1rem; font-family:ui-monospace,monospace; font-size:0.85rem; line-height:1.4; max-height:420px; overflow:auto; white-space:pre; margin:0;">@r.Json</pre>
+        </MudPaper>
+    }
+}
+
+@code {
+    private IReadOnlyList<McpToolDescriptor> _tools = [];
+    private McpToolDescriptor? _selected;
+    private readonly Dictionary<string, object?> _args = new(StringComparer.Ordinal);
+
+    private McpCallResult? _result;
+    private string _resultLabel = "";
+    private bool _running;
+    private bool _loadingTools;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadToolsAsync();
+
+    private async Task LoadToolsAsync()
+    {
+        if (!Mcp.IsConfigured) return;
+        _loadingTools = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            _tools = await Mcp.ListToolsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Couldn't list tools from the gateway: {ex.Message}";
+        }
+        finally
+        {
+            _loadingTools = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnToolSelected(McpToolDescriptor tool)
+    {
+        _selected = tool;
+        _args.Clear();
+    }
+
+    private async Task RunExplorer()
+    {
+        if (_selected is not { } sel) return;
+        var args = _args.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value);
+        await RunScenario($"{sel.Name}", sel.Name, args);
+    }
+
+    private async Task RunScenario(string label, string toolName, Dictionary<string, object?> args)
+    {
+        _running = true;
+        _resultLabel = label;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            _result = await Mcp.CallToolAsync(toolName, args);
+        }
+        catch (Exception ex)
+        {
+            _result = new McpCallResult($"Tool call failed: {ex.Message}", IsError: true);
+        }
+        finally
+        {
+            _running = false;
+            StateHasChanged();
+        }
+    }
+
+    // ---- form binding helpers over the single args dictionary ----
+    private static string ParamLabel(McpToolParam p) => p.Required ? $"{p.Name} *" : p.Name;
+
+    private string? AsStr(string name) => _args.TryGetValue(name, out var v) ? v as string : null;
+    private void SetStr(McpToolParam p, string? v) => _args[p.Name] = string.IsNullOrEmpty(v) ? null : v;
+
+    private double? AsNum(string name) => _args.TryGetValue(name, out var v) && v is not null ? Convert.ToDouble(v) : null;
+    private void SetNum(McpToolParam p, double? v)
+        => _args[p.Name] = v is null ? null : (p.JsonType == "integer" ? (object)(long)v.Value : v.Value);
+
+    private bool AsBool(string name) => _args.TryGetValue(name, out var v) && v is bool b && b;
+}
