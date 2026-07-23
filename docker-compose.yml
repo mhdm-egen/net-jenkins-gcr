@@ -159,5 +159,21 @@ services:
       - redis
       - metering-api
 
+  mcp-gateway:
+    build:
+      context: ./src
+      dockerfile: mcp/Mcp.Gateway/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      JenkinsApi__BaseUrl: "http://jenkins-api:8080"
+      Deployment__Api__BaseUrl: "http://deployment-api:8080"
+      Metering__Api__BaseUrl: "http://metering-api:8080"
+    ports:
+      - "5330:8080"
+    depends_on:
+      - jenkins-api
+      - deployment-api
+      - metering-api
+
 volumes:
   sqlserver-data:

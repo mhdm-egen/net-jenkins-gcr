@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\metering\Metering.Api\Metering.Api.csproj" IsAspireProjectResource="true" />
     <!-- Run as the one-shot `nexus-provision` resource, not a long-lived service. -->
     <ProjectReference Include="..\..\util\Util.Cli\Util.Cli.csproj" IsAspireProjectResource="true" />
+    <ProjectReference Include="..\..\mcp\Mcp.Gateway\Mcp.Gateway.csproj" IsAspireProjectResource="true" />
     <ProjectReference Include="..\Cicd.Aspire.ServiceDefaults\Cicd.Aspire.ServiceDefaults.csproj" />
   </ItemGroup>
 

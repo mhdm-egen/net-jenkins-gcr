@@ -374,4 +374,18 @@ builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithEnvironment("Nexus__DockerRegistryHost", nexusDockerHost)
     .WithEnvironment("Nexus__DockerHostedRepository", nexusDockerRepo);
 
+// MCP gateway — read-only agent surface over jenkins-api / deployment-api / metering-api.
+// Point an MCP client (Claude Desktop/Code) at http://localhost:7231/mcp.
+builder.AddProject<Projects.Mcp_Gateway>("mcp-gateway")
+    .WithEndpoint("http", e => e.Port = 7231, createIfNotExists: false)
+    .WithReference(jenkins)
+    .WaitFor(jenkins)
+    .WithReference(deployment)
+    .WaitFor(deployment)
+    .WithReference(metering)
+    .WaitFor(metering)
+    .WithEnvironment("JenkinsApi__BaseUrl", jenkins.GetEndpoint("http"))
+    .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
+    .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
+
 builder.Build().Run();
