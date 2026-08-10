@@ -165,6 +165,21 @@ builder.Services.AddSingleton(
     builder.Configuration.GetSection(BudgetOptions.SectionName).Get<BudgetOptions>()
     ?? new BudgetOptions());
 
+// MCP gateway hub page — reads the gateway's health + tool catalog (GET / and GET /tools).
+var mcpGatewayOptions = builder.Configuration.GetSection(Cicd.Web.Admin.Services.Mcp.McpGatewayOptions.SectionName)
+                            .Get<Cicd.Web.Admin.Services.Mcp.McpGatewayOptions>()
+                        ?? new Cicd.Web.Admin.Services.Mcp.McpGatewayOptions();
+builder.Services.AddSingleton(mcpGatewayOptions);
+builder.Services.AddHttpClient<Cicd.Web.Admin.Services.Mcp.McpGatewayClient>(c =>
+{
+    if (!string.IsNullOrWhiteSpace(mcpGatewayOptions.BaseUrl))
+        c.BaseAddress = new Uri(mcpGatewayOptions.BaseUrl.EndsWith('/') ? mcpGatewayOptions.BaseUrl : mcpGatewayOptions.BaseUrl + "/");
+    c.Timeout = TimeSpan.FromSeconds(15);
+});
+
+// MCP playground — web-admin as a real MCP client (connects to the gateway's /mcp endpoint).
+builder.Services.AddScoped<Cicd.Web.Admin.Services.Mcp.McpPlaygroundClient>();
+
 // Export the AI usage meter through the OpenTelemetry pipeline set up by AddServiceDefaults.
 builder.Services.AddOpenTelemetry().WithMetrics(m => m.AddMeter(MeterAiUsageRecorder.MeterName));
 

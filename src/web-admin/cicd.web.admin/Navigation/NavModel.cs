@@ -67,8 +67,10 @@ public static class NavModel
         ], []),
         new("ai", "AI", Icons.Material.Filled.AutoAwesome,
         [
-            new("Ask the platform", "ai/ask", Icons.Material.Filled.QuestionAnswer),
-            new("Usage & cost", "ai/usage", Icons.Material.Filled.Insights),
+            new("Ask the platform", "ai/ask",            Icons.Material.Filled.QuestionAnswer),
+            new("Usage & cost",     "ai/usage",          Icons.Material.Filled.Insights),
+            new("MCP tools",        "ai/mcp",            Icons.Material.Filled.Hub),
+            new("MCP playground",   "ai/mcp-playground", Icons.Material.Filled.Science),
         ], []),
         new("ci", "CI", Icons.Material.Filled.Hub,
         [

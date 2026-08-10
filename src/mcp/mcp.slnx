@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="../Aspire/Cicd.Aspire.ServiceDefaults/Cicd.Aspire.ServiceDefaults.csproj" />
+  <Project Path="../deployment/Deployment.Contracts/Deployment.Contracts.csproj" />
+  <Project Path="../jenkins/Jenkins.Contracts/Jenkins.Contracts.csproj" />
+  <Project Path="../metering/Metering.Contracts/Metering.Contracts.csproj" />
+  <Project Path="Mcp.Gateway/Mcp.Gateway.csproj" />
+</Solution>

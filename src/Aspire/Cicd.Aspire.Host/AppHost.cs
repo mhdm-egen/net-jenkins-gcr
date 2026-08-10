@@ -350,6 +350,20 @@ deployment
     .WithEnvironment("Ai__ApiKey", aiApiKey)
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
 
+// MCP gateway — read-only agent surface over jenkins-api / deployment-api / metering-api.
+// Point an MCP client (Claude Desktop/Code) at http://localhost:7231/mcp.
+var mcp = builder.AddProject<Projects.Mcp_Gateway>("mcp-gateway")
+    .WithEndpoint("http", e => e.Port = 7231, createIfNotExists: false)
+    .WithReference(jenkins)
+    .WaitFor(jenkins)
+    .WithReference(deployment)
+    .WaitFor(deployment)
+    .WithReference(metering)
+    .WaitFor(metering)
+    .WithEnvironment("JenkinsApi__BaseUrl", jenkins.GetEndpoint("http"))
+    .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
+    .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
+
 builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithReference(jenkins)
     .WaitFor(jenkins)
@@ -362,6 +376,7 @@ builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithEnvironment("JenkinsApi__BaseUrl", jenkins.GetEndpoint("http"))
     .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"))
+    .WithEnvironment("Mcp__Gateway__BaseUrl", mcp.GetEndpoint("http"))
     // Anthropic API key (empty => AI features disabled, app still runs).
     .WithEnvironment("Ai__ApiKey", aiApiKey)
     .WithEnvironment("Jenkins__ApiToken", jenkinsPassword)
