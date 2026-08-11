@@ -375,7 +375,10 @@ var migration = builder.AddProject<Projects.CodeMigration_Api>("migration-api")
     // AI key for the fix-the-breaks pass (empty => that pass is skipped; the version-bump proposal
     // still works). Token usage is metered to the ledger, same rule as every other AI caller.
     .WithEnvironment("Ai__ApiKey", aiApiKey)
-    .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
+    .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"))
+    // Enable the build-verify + AI fix-the-breaks pass in the dev stack (set false to keep runs fast:
+    // when on, each run clones + `dotnet build`s the repo, so runs take longer).
+    .WithEnvironment("Migration__Recipe__VerifyBuild", "true");
 
 builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithReference(jenkins)
@@ -386,8 +389,9 @@ builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WaitFor(redis)
     .WithReference(metering)
     .WaitFor(metering)
+    // web-admin doesn't consume migration-api yet; inject its URL for the coming cockpit UI but do
+    // NOT hard-wait on it — a migration-api hiccup must never block the admin UI from starting.
     .WithReference(migration)
-    .WaitFor(migration)
     .WithEnvironment("JenkinsApi__BaseUrl", jenkins.GetEndpoint("http"))
     .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"))
