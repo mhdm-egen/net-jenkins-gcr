@@ -10,6 +10,8 @@
     <ProjectReference Include="..\CodeMigration.Application\CodeMigration.Application.csproj" />
     <ProjectReference Include="..\CodeMigration.Domain\CodeMigration.Domain.csproj" />
     <ProjectReference Include="..\CodeMigration.Contracts\CodeMigration.Contracts.csproj" />
+    <!-- Shared AI chokepoint (Anthropic SDK + token metering) for the fix-the-breaks pass. -->
+    <ProjectReference Include="..\..\shared\Cicd.Ai\Cicd.Ai.csproj" />
   </ItemGroup>
 
   <ItemGroup>

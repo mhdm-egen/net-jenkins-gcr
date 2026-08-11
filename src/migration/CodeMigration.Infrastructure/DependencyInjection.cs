@@ -42,6 +42,13 @@ public static class DependencyInjection
             c.BaseAddress = new Uri(flatBase.EndsWith('/') ? flatBase : flatBase + "/");
             c.Timeout = TimeSpan.FromSeconds(20);
         });
+
+        // Build verification + fix-the-breaks tuning (off by default). The AI service itself
+        // (IAiInsightService) is registered by the host's AddCicdAi.
+        var recipeOptions = configuration.GetSection(RecipeOptions.SectionName).Get<RecipeOptions>() ?? new RecipeOptions();
+        services.AddSingleton(recipeOptions);
+        services.AddScoped<IBuildVerifier, DotnetBuildVerifier>();
+
         services.AddScoped<IMigrationRecipeRunner, MigrationRecipeRunner>();
 
         return services;

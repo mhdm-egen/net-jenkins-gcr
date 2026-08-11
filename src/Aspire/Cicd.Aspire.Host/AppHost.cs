@@ -371,7 +371,11 @@ var migration = builder.AddProject<Projects.CodeMigration_Api>("migration-api")
     .WithEndpoint("http", e => e.Port = 7232, createIfNotExists: false)
     .WithReference(migrationDb)
     .WaitFor(sql)
-    .WithEnvironment("Database__AutoMigrate", "true");
+    .WithEnvironment("Database__AutoMigrate", "true")
+    // AI key for the fix-the-breaks pass (empty => that pass is skipped; the version-bump proposal
+    // still works). Token usage is metered to the ledger, same rule as every other AI caller.
+    .WithEnvironment("Ai__ApiKey", aiApiKey)
+    .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
 
 builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithReference(jenkins)

@@ -1,4 +1,5 @@
 using System.Text;
+using Cicd.Ai;
 using CodeMigration.Application.Abstractions;
 using CodeMigration.Domain.Runs;
 using LibGit2Sharp;
@@ -8,24 +9,41 @@ namespace CodeMigration.Infrastructure.Recipes;
 
 /// <summary>
 /// The source-touching recipe runner. For <see cref="MigrationRecipeKind.NuGetModernization"/>:
-/// clone the repo into an isolated worktree, scan project files for NuGet references, resolve the
-/// newest stable version from the feed, rewrite versions in place, and return a real unified diff
-/// (computed by LibGit2Sharp) for human review. Deterministic — no AI and no push in this slice;
-/// the AI "fix the breaks" pass and PR creation are the next increments.
+/// clone into an isolated worktree, scan project files for NuGet references, resolve the newest
+/// stable version from the feed, rewrite versions in place, then — when build verification is
+/// enabled — compile and (if AI is configured) run a bounded AI fix-the-breaks pass, and finally
+/// return a real unified diff (LibGit2Sharp) for human review. Advisory: no push/merge here.
 /// </summary>
 public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
 {
-    // Guardrails so a huge repo can't hammer the feed or overflow the stored diff.
     private const int MaxDistinctPackages = 300;
     private const int MaxDiffChars = 200_000;
 
+    private const string FixSystemPrompt =
+        "You are a .NET code-migration assistant. A NuGet package upgrade broke the build. Given a source " +
+        "file and its compiler errors, return the COMPLETE corrected file content that fixes those errors " +
+        "with the smallest reasonable change. Output ONLY the raw file content — no explanation, no commentary, " +
+        "and no markdown code fences.";
+
     private readonly INuGetVersionSource _versions;
+    private readonly IBuildVerifier _build;
+    private readonly IAiInsightService _ai;
+    private readonly RecipeOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<MigrationRecipeRunner> _logger;
 
-    public MigrationRecipeRunner(INuGetVersionSource versions, TimeProvider clock, ILogger<MigrationRecipeRunner> logger)
+    public MigrationRecipeRunner(
+        INuGetVersionSource versions,
+        IBuildVerifier build,
+        IAiInsightService ai,
+        RecipeOptions options,
+        TimeProvider clock,
+        ILogger<MigrationRecipeRunner> logger)
     {
         _versions = versions;
+        _build = build;
+        _ai = ai;
+        _options = options;
         _clock = clock;
         _logger = logger;
     }
@@ -51,7 +69,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
             Directory.CreateDirectory(Path.GetDirectoryName(workRoot)!);
             Step($"Cloning {context.GitUrl} into an isolated worktree…");
             Repository.Clone(context.GitUrl, workRoot);
-            Step($"Clone complete (operating on the default branch). Scanning for NuGet references…");
+            Step("Clone complete (operating on the default branch). Scanning for NuGet references…");
 
             var refs = NuGetProjectScanner.ScanPackageRefs(workRoot);
             Step($"Found {refs.Count} package reference(s) across the project files.");
@@ -91,6 +109,9 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
                 await File.WriteAllTextAsync(byFile.Key, text, cancellationToken).ConfigureAwait(false);
             }
 
+            // Optional: verify the bumps compile, and (if AI is configured) fix the breaks.
+            var buildNote = await VerifyAndRepairAsync(workRoot, context, Step, cancellationToken).ConfigureAwait(false);
+
             string diff;
             using (var repo = new Repository(workRoot))
             {
@@ -102,7 +123,8 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
 
             var majors = changes.Count(c => NuGetProjectScanner.Major(c.Old) != NuGetProjectScanner.Major(c.New));
             var summary = $"{context.RepositoryName}: propose upgrading {changes.Count} package(s)"
-                          + (majors > 0 ? $", incl. {majors} major-version bump(s) — review carefully" : "") + ".";
+                          + (majors > 0 ? $", incl. {majors} major-version bump(s) — review carefully" : "")
+                          + (buildNote is { Length: > 0 } ? $" [{buildNote}]" : "") + ".";
             Step("Proposed diff ready — parking for human review.");
             SafeDelete(workRoot, Step);
 
@@ -117,7 +139,97 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         }
     }
 
-    /// <summary>Recursive delete that clears read-only attributes (git pack files) first. Best-effort.</summary>
+    /// <summary>Compile the bumped worktree and, when it fails and AI is configured, iterate fixes.
+    /// Returns a short status phrase for the run summary (empty when verification is disabled).</summary>
+    private async Task<string> VerifyAndRepairAsync(string workRoot, MigrationRunContext context, Action<string> step, CancellationToken ct)
+    {
+        if (!_options.VerifyBuild) return string.Empty;
+
+        step("Verifying the upgrade compiles (dotnet build)…");
+        var build = await _build.BuildAsync(workRoot, ct).ConfigureAwait(false);
+        if (!build.Ran) { step($"Build not verified: {build.Note}."); return $"build not verified: {build.Note}"; }
+        if (build.Succeeded) { step("Build succeeded after upgrades."); return "builds clean"; }
+
+        step($"Build failed after upgrades: {build.Errors.Count} error(s).");
+        if (!_ai.IsConfigured)
+        {
+            step($"AI fix unavailable ({_ai.ConfigurationError ?? "no Ai:ApiKey"}) — leaving the breaks for a human.");
+            return $"BUILD FAILS ({build.Errors.Count} errors) — AI fix unavailable, manual fixes needed";
+        }
+
+        var round = 0;
+        while (build.Ran && !build.Succeeded && round < _options.MaxRepairRounds)
+        {
+            round++;
+            var failing = build.Errors.Select(e => e.File).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(_options.MaxRepairFilesPerRound).ToList();
+            var anyChanged = false;
+
+            foreach (var rel in failing)
+            {
+                var full = Path.Combine(workRoot, rel);
+                if (!File.Exists(full)) continue;
+                var content = await File.ReadAllTextAsync(full, ct).ConfigureAwait(false);
+                if (content.Length > _options.MaxRepairFileChars) { step($"{rel}: too large for automated fix — skipped."); continue; }
+
+                var errs = build.Errors.Where(e => string.Equals(e.File, rel, StringComparison.OrdinalIgnoreCase)).ToList();
+                var repaired = await TryFixFileAsync(rel, content, errs, context, ct).ConfigureAwait(false);
+                if (repaired is not null && !string.Equals(repaired, content, StringComparison.Ordinal))
+                {
+                    await File.WriteAllTextAsync(full, repaired, ct).ConfigureAwait(false);
+                    anyChanged = true;
+                    step($"AI fix round {round}: rewrote {rel} for {errs.Count} error(s).");
+                }
+            }
+
+            if (!anyChanged) { step("AI produced no further changes — stopping repair."); break; }
+            build = await _build.BuildAsync(workRoot, ct).ConfigureAwait(false);
+            step($"Rebuild after round {round}: {(build.Succeeded ? "succeeded" : $"still {build.Errors.Count} error(s)")}.");
+        }
+
+        return build.Succeeded
+            ? $"builds clean after {round} AI fix round(s)"
+            : $"BUILD STILL FAILS ({build.Errors.Count} errors) after {round} AI round(s) — needs a human";
+    }
+
+    private async Task<string?> TryFixFileAsync(string relFile, string content, IReadOnlyList<BuildError> errors, MigrationRunContext context, CancellationToken ct)
+    {
+        try
+        {
+            var prompt = new StringBuilder();
+            prompt.AppendLine($"File: {relFile}").AppendLine().AppendLine("Compiler errors:");
+            foreach (var e in errors) prompt.AppendLine($"- ({e.Code}) line {e.Line}: {e.Message}");
+            prompt.AppendLine().AppendLine("Current file content:").AppendLine(content);
+
+            var insight = await _ai.GetInsightAsync(new AiInsightRequest(
+                Feature: "migration_fix_breaks",
+                SystemPrompt: FixSystemPrompt,
+                GroundedPrompt: prompt.ToString(),
+                Model: AiModelKind.Synthesis,
+                Dimensions: new Dictionary<string, string> { ["repository"] = context.RepositoryName }), ct).ConfigureAwait(false);
+
+            return StripFences(insight.Text);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[migration] Run {Run}: AI fix for {File} failed.", context.RunId, relFile);
+            return null;
+        }
+    }
+
+    /// <summary>Strip a leading ```lang / trailing ``` fence if the model added one despite instructions.</summary>
+    private static string StripFences(string text)
+    {
+        var t = text.Trim();
+        if (!t.StartsWith("```", StringComparison.Ordinal)) return text;
+        var firstNewline = t.IndexOf('\n');
+        if (firstNewline < 0) return text;
+        t = t[(firstNewline + 1)..];
+        var lastFence = t.LastIndexOf("```", StringComparison.Ordinal);
+        if (lastFence >= 0) t = t[..lastFence];
+        return t.TrimEnd('\n');
+    }
+
     private static void SafeDelete(string dir, Action<string> step)
     {
         try

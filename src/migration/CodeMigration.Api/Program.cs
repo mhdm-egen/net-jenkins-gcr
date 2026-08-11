@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Cicd.Ai;
 using CodeMigration.Api.Endpoints;
 using CodeMigration.Application;
 using CodeMigration.Domain.Abstractions;
@@ -20,6 +21,14 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 builder.Services.AddMigrationApplication();
 builder.Services.AddMigrationInfrastructure(builder.Configuration);
+
+// AI chokepoint for the fix-the-breaks pass. Soft-fails without Ai:ApiKey — the recipe checks
+// IsConfigured and leaves the breaks for a human. Token usage is POSTed to the metering ledger
+// when Metering:Api:BaseUrl is set (mirrors web-admin / deployment-api).
+// AddCicdAi's shared AiExplanationRunner needs an IDistributedCache the host owns (no Redis here —
+// this service doesn't cache insights, so the in-memory cache is sufficient).
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddCicdAi(builder.Configuration);
 
 // Wolverine: the in-process bus drives the run executor off MigrationRunRequested; the SQL
 // outbox lives in the Migration DB. No cross-service broker for v0 (the engine consumes an
