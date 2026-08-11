@@ -22,6 +22,7 @@ internal static class MigrationMapping
         r.Log,
         r.FailureReason,
         r.DecisionBy,
+        r.PrUrl,
         r.RequestedAtUtc,
         r.StartedAtUtc,
         r.CompletedAtUtc);

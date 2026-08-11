@@ -32,6 +32,9 @@ namespace CodeMigration.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("ChangedFilesJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTimeOffset?>("CompletedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -53,6 +56,10 @@ namespace CodeMigration.Infrastructure.Migrations
 
                     b.Property<string>("Log")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PrUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("Recipe")
                         .HasColumnType("int");

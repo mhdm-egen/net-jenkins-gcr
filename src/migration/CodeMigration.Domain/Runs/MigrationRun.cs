@@ -39,6 +39,13 @@ public sealed class MigrationRun : AggregateRoot<Guid>
     /// <summary>Who approved or rejected the proposed diff.</summary>
     public string? DecisionBy { get; private set; }
 
+    /// <summary>The opened pull-request URL (set on successful delivery). Null until then.</summary>
+    public string? PrUrl { get; private set; }
+
+    /// <summary>JSON snapshot of the changed files (path + new content) captured at AwaitingReview,
+    /// so the publish step re-applies exactly what the reviewer saw onto a fresh clone. Internal.</summary>
+    public string? ChangedFilesJson { get; private set; }
+
     public DateTimeOffset RequestedAtUtc { get; private set; }
     public DateTimeOffset? StartedAtUtc { get; private set; }
     public DateTimeOffset? CompletedAtUtc { get; private set; }
@@ -86,14 +93,16 @@ public sealed class MigrationRun : AggregateRoot<Guid>
         StartedAtUtc = occurredAtUtc;
     }
 
-    /// <summary>Running → AwaitingReview: a proposed diff is ready and parked for a human.</summary>
-    public void AwaitReview(string? diff, string? summary, string? log, DateTimeOffset occurredAtUtc)
+    /// <summary>Running → AwaitingReview: a proposed diff is ready and parked for a human.
+    /// <paramref name="changedFilesJson"/> is the machine-applyable snapshot the publish step re-applies.</summary>
+    public void AwaitReview(string? diff, string? summary, string? log, string? changedFilesJson, DateTimeOffset occurredAtUtc)
     {
         if (Status != MigrationRunStatus.Running) return;
         Status = MigrationRunStatus.AwaitingReview;
         Diff = Trim(diff);
         Summary = Trim(summary);
         Log = Trim(log);
+        ChangedFilesJson = string.IsNullOrWhiteSpace(changedFilesJson) ? null : changedFilesJson;
     }
 
     /// <summary>Pending/Running → Failed (errored before producing a reviewable diff).</summary>
@@ -106,12 +115,34 @@ public sealed class MigrationRun : AggregateRoot<Guid>
         CompletedAtUtc = occurredAtUtc;
     }
 
-    /// <summary>AwaitingReview → Succeeded (the reviewer accepted the diff). PR creation is a later step.</summary>
+    /// <summary>AwaitingReview → Publishing: the reviewer accepted the diff; raise the event that
+    /// drives the publish executor (branch + push + PR). Does NOT complete the run.</summary>
     public void Approve(string approvedBy, DateTimeOffset occurredAtUtc)
     {
         if (Status != MigrationRunStatus.AwaitingReview) return;
-        Status = MigrationRunStatus.Succeeded;
+        Status = MigrationRunStatus.Publishing;
         DecisionBy = string.IsNullOrWhiteSpace(approvedBy) ? "unknown" : approvedBy.Trim();
+        RaiseEvent(new MigrationRunApproved(Id, occurredAtUtc));
+    }
+
+    /// <summary>Publishing → Succeeded: delivery completed. <paramref name="prUrl"/> is the opened PR
+    /// (null when the remote isn't a PR host, e.g. a plain push — recorded in the summary/log instead).</summary>
+    public void PublishSucceeded(string? prUrl, string? summarySuffix, DateTimeOffset occurredAtUtc)
+    {
+        if (Status != MigrationRunStatus.Publishing) return;
+        Status = MigrationRunStatus.Succeeded;
+        PrUrl = string.IsNullOrWhiteSpace(prUrl) ? null : prUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(summarySuffix))
+            Summary = string.IsNullOrWhiteSpace(Summary) ? summarySuffix.Trim() : $"{Summary} {summarySuffix.Trim()}";
+        CompletedAtUtc = occurredAtUtc;
+    }
+
+    /// <summary>Publishing → Failed: delivery (branch/push/PR) errored. The proposal stays reviewable in the log.</summary>
+    public void PublishFailed(string reason, DateTimeOffset occurredAtUtc)
+    {
+        if (Status != MigrationRunStatus.Publishing) return;
+        Status = MigrationRunStatus.Failed;
+        FailureReason = string.IsNullOrWhiteSpace(reason) ? "Publish failed." : reason.Trim();
         CompletedAtUtc = occurredAtUtc;
     }
 

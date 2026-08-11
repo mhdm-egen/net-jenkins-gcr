@@ -118,6 +118,17 @@
         {
             <MudText Typo="Typo.body2" Class="mb-1"><strong>@_detail.RepositoryName</strong> — @RecipeLabel(_detail.Recipe)</MudText>
             <MudText Typo="Typo.body2" Class="mb-2">@_detail.Summary</MudText>
+            @if (_detail.PrUrl is { Length: > 0 })
+            {
+                <MudButton Href="@_detail.PrUrl" Target="_blank" Variant="Variant.Filled" Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.OpenInNew" Class="mb-2">View pull request</MudButton>
+            }
+            else if (_detail.Status == MigrationRunStatusDto.Publishing)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-2">
+                    Approved — delivering the change (branch + PR). Refresh in a moment.
+                </MudAlert>
+            }
             @if (_detail.FailureReason is { Length: > 0 })
             {
                 <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-2">@_detail.FailureReason</MudAlert>
@@ -241,7 +252,7 @@
         try
         {
             await Migration.ApproveAsync(_detail.Id, "web-admin");
-            Snackbar.Add("Approved.", Severity.Success);
+            Snackbar.Add("Approved — delivering the change (opening a PR)…", Severity.Success);
             _showDetail = false;
             await LoadAsync();
         }

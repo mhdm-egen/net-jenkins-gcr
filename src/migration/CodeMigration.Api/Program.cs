@@ -45,6 +45,8 @@ builder.Host.UseWolverine(opts =>
     // The recipe runner has an injected typed HttpClient (the NuGet version source) that generated
     // handler code can't construct inline — service-locate it too.
     opts.CodeGeneration.AlwaysUseServiceLocationFor<CodeMigration.Application.Abstractions.IMigrationRecipeRunner>();
+    // Same for the PR publisher (typed HttpClient for the GitHub API).
+    opts.CodeGeneration.AlwaysUseServiceLocationFor<CodeMigration.Application.Abstractions.IPullRequestPublisher>();
 
     // Agent-driven migration runs can take minutes; don't let Wolverine's 60s default cancel the handler.
     opts.DefaultExecutionTimeout = TimeSpan.FromMinutes(30);

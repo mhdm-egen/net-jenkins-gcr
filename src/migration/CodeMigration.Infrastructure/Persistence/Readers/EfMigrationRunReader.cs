@@ -44,7 +44,7 @@ public sealed class EfMigrationRunReader : IMigrationRunReader
         return new MigrationRunDto(
             r.Id, r.RepositoryId, r.RepositoryName, r.GitUrl, r.Branch,
             (MigrationRecipeKindDto)(int)r.Recipe, (MigrationRunStatusDto)(int)r.Status,
-            r.TriggeredBy, r.Summary, r.Diff, r.Log, r.FailureReason, r.DecisionBy,
+            r.TriggeredBy, r.Summary, r.Diff, r.Log, r.FailureReason, r.DecisionBy, r.PrUrl,
             r.RequestedAtUtc, r.StartedAtUtc, r.CompletedAtUtc);
     }
 }

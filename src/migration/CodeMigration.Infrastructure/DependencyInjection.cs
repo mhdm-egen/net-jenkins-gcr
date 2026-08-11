@@ -51,6 +51,11 @@ public static class DependencyInjection
 
         services.AddScoped<IMigrationRecipeRunner, MigrationRecipeRunner>();
 
+        // Delivery: open a PR from an approved run. Token via Migration:Git:Token (env only).
+        var gitOptions = configuration.GetSection(MigrationGitOptions.SectionName).Get<MigrationGitOptions>() ?? new MigrationGitOptions();
+        services.AddSingleton(gitOptions);
+        services.AddHttpClient<IPullRequestPublisher, GitHubPullRequestPublisher>();
+
         return services;
     }
 }

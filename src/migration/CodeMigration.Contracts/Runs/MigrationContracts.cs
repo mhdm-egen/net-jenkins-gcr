@@ -17,6 +17,7 @@ public enum MigrationRunStatusDto
     Succeeded = 3,
     Failed = 4,
     Rejected = 5,
+    Publishing = 6,
 }
 
 // --- Read-side DTOs ---
@@ -35,6 +36,7 @@ public sealed record MigrationRunDto(
     string? Log,
     string? FailureReason,
     string? DecisionBy,
+    string? PrUrl,
     DateTimeOffset RequestedAtUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? CompletedAtUtc);

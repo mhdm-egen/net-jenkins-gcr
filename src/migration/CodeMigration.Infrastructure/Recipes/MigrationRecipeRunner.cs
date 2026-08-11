@@ -18,6 +18,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
 {
     private const int MaxDistinctPackages = 300;
     private const int MaxDiffChars = 200_000;
+    private const long MaxChangedFileBytes = 400_000; // skip capturing huge/binary files for re-apply
 
     private const string FixSystemPrompt =
         "You are a .NET code-migration assistant. A NuGet package upgrade broke the build. Given a source " +
@@ -60,7 +61,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         if (context.Recipe != MigrationRecipeKind.NuGetModernization)
         {
             Step($"Recipe {context.Recipe} is not implemented yet.");
-            return new RecipeOutcome(false, null, $"Recipe {context.Recipe} is not implemented yet.", log.ToString());
+            return new RecipeOutcome(false, null, $"Recipe {context.Recipe} is not implemented yet.", log.ToString(), Array.Empty<ChangedFile>());
         }
 
         var workRoot = Path.Combine(Path.GetTempPath(), "cicd-migration", context.RunId.ToString("N"));
@@ -94,7 +95,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
             {
                 Step("No applicable stable upgrades found.");
                 SafeDelete(workRoot, Step);
-                return new RecipeOutcome(false, null, $"{context.RepositoryName}: no applicable NuGet upgrades found.", log.ToString());
+                return new RecipeOutcome(false, null, $"{context.RepositoryName}: no applicable NuGet upgrades found.", log.ToString(), Array.Empty<ChangedFile>());
             }
 
             foreach (var byFile in changes.GroupBy(c => c.File))
@@ -116,10 +117,22 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
             CleanBuildOutput(workRoot, Step);
 
             string diff;
+            var changedFiles = new List<ChangedFile>();
             using (var repo = new Repository(workRoot))
             {
-                var patch = repo.Diff.Compare<Patch>(repo.Head.Tip.Tree, DiffTargets.WorkingDirectory);
+                var head = repo.Head.Tip.Tree;
+                var patch = repo.Diff.Compare<Patch>(head, DiffTargets.WorkingDirectory);
                 diff = patch.Content ?? string.Empty;
+
+                // Capture each changed file's new content so the publish step re-applies exactly this.
+                foreach (var change in repo.Diff.Compare<TreeChanges>(head, DiffTargets.WorkingDirectory))
+                {
+                    if (change.Status == ChangeKind.Deleted) continue;
+                    var full = Path.Combine(workRoot, change.Path);
+                    if (!File.Exists(full) || new FileInfo(full).Length > MaxChangedFileBytes) continue;
+                    try { changedFiles.Add(new ChangedFile(change.Path.Replace('\\', '/'), File.ReadAllText(full))); }
+                    catch { /* unreadable/binary — leave it out of the re-apply set */ }
+                }
             }
             if (diff.Length > MaxDiffChars)
                 diff = diff[..MaxDiffChars] + $"\n… (diff truncated at {MaxDiffChars} chars)";
@@ -132,7 +145,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
             SafeDelete(workRoot, Step);
 
             var hasDiff = !string.IsNullOrWhiteSpace(diff);
-            return new RecipeOutcome(hasDiff, hasDiff ? diff : null, summary, log.ToString());
+            return new RecipeOutcome(hasDiff, hasDiff ? diff : null, summary, log.ToString(), changedFiles);
         }
         catch (Exception ex)
         {

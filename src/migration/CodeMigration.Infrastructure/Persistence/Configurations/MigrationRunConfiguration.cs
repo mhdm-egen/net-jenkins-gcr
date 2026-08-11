@@ -27,6 +27,8 @@ public sealed class MigrationRunConfiguration : IEntityTypeConfiguration<Migrati
         b.Property(r => r.Log);    // nvarchar(max)
         b.Property(r => r.FailureReason).HasMaxLength(2000);
         b.Property(r => r.DecisionBy).HasMaxLength(200);
+        b.Property(r => r.PrUrl).HasMaxLength(500);
+        b.Property(r => r.ChangedFilesJson);   // nvarchar(max) — captured file snapshot for re-apply
         b.Property(r => r.RequestedAtUtc).IsRequired();
 
         b.HasIndex(r => r.RepositoryId);

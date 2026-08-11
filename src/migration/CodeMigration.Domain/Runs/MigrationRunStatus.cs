@@ -17,12 +17,15 @@ public enum MigrationRunStatus
     /// <summary>A proposed diff is ready; parked for human review (approve/reject).</summary>
     AwaitingReview = 2,
 
-    /// <summary>Approved — the change was accepted (PR creation is the next executor step, TBD).</summary>
+    /// <summary>Approved — the reviewed change is being delivered (branch + push + PR).</summary>
     Succeeded = 3,
 
-    /// <summary>The run errored before producing a reviewable diff.</summary>
+    /// <summary>The run errored before producing a reviewable diff (or delivery failed).</summary>
     Failed = 4,
 
     /// <summary>A reviewer rejected the proposed diff — terminal, nothing applied.</summary>
     Rejected = 5,
+
+    /// <summary>Approved; the publish executor is creating the branch/PR. Transient (→ Succeeded/Failed).</summary>
+    Publishing = 6,
 }
