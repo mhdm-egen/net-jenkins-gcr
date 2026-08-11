@@ -79,8 +79,9 @@ public static class NavModel
         ], []),
         new("adoption", "Adoption", Icons.Material.Filled.MoveUp,
         [
-            new("Migration board", "adoption",         Icons.Material.Filled.ViewKanban, Match: NavLinkMatch.All),
-            new("Onboard a repo",  "adoption/onboard", Icons.Material.Filled.RocketLaunch),
+            new("Migration board", "adoption",            Icons.Material.Filled.ViewKanban, Match: NavLinkMatch.All),
+            new("Onboard a repo",  "adoption/onboard",    Icons.Material.Filled.RocketLaunch),
+            new("Migrations (AI)", "adoption/migrations", Icons.Material.Filled.AutoFixHigh),
         ], []),
         new("deployment", "Deployment", Icons.Material.Filled.RocketLaunch,
         [

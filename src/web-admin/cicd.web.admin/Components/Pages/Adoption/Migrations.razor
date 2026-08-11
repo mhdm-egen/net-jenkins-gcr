@@ -1,0 +1,283 @@
+@page "/adoption/migrations"
+@inject MigrationApiClient Migration
+@inject JenkinsApiClient Jenkins
+@inject ISnackbar Snackbar
+
+<PageTitle>Adoption — AI migrations</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" Color="Color.Primary" />
+    <MudText Typo="Typo.h4">AI migrations</MudText>
+    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+        the code-migration engine — propose a diff, review, approve
+    </MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+               OnClick="LoadAsync" Disabled="_loading">Refresh</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+               OnClick="OpenStart" Disabled="@(!Migration.IsConfigured)">Start migration</MudButton>
+</MudStack>
+
+@if (!Migration.IsConfigured)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="my-2">
+        The migration engine isn't configured (no <code>Migration:Api:BaseUrl</code>). Runs can't be started or listed.
+    </MudAlert>
+}
+@if (_error is { Length: > 0 })
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="my-2">@_error</MudAlert>
+}
+
+<MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+    Advisory by design: the engine clones the repo, proposes upgrades (and — when build-verify is on —
+    an AI pass fixes the breaks), and parks a <strong>diff for your review</strong>. It never merges.
+</MudAlert>
+
+<MudPaper Elevation="1" Class="pa-4">
+    @if (_loading && _runs is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_runs is { Count: 0 })
+    {
+        <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+            No migration runs yet. Click <strong>Start migration</strong> to propose upgrades for a tracked repo.
+        </MudText>
+    }
+    else if (_runs is not null)
+    {
+        <MudTable Items="@_runs" Dense="true" Hover="true" T="MigrationRunSummaryDto">
+            <HeaderContent>
+                <MudTh>Repository</MudTh>
+                <MudTh Style="width: 12rem;">Recipe</MudTh>
+                <MudTh Style="width: 9rem;">Status</MudTh>
+                <MudTh>Summary</MudTh>
+                <MudTh Style="width: 11rem;">Requested</MudTh>
+                <MudTh Style="width: 6rem; text-align: right;"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.RepositoryName</MudTd>
+                <MudTd>@RecipeLabel(context.Recipe)</MudTd>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@StatusColor(context.Status)">@context.Status</MudChip>
+                </MudTd>
+                <MudTd Style="font-size: 0.85em;">@context.Summary</MudTd>
+                <MudTd Style="font-size: 0.85em;">@context.RequestedAtUtc.LocalDateTime.ToString("g")</MudTd>
+                <MudTd Style="text-align: right;">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => OpenDetailAsync(context.Id))">View</MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudPaper>
+
+@* ---- Start-migration dialog ---- *@
+<MudDialog @bind-Visible="_showStart" Options="_dialogOptions">
+    <TitleContent>Start a migration</TitleContent>
+    <DialogContent>
+        <MudSelect @bind-Value="_startRepoId" Label="Repository" T="Guid?" @bind-Value:after="OnRepoPicked">
+            @foreach (var r in _repos)
+            {
+                <MudSelectItem T="Guid?" Value="@r.Id">@r.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect @bind-Value="_startRecipe" Label="Recipe" T="MigrationRecipeKindDto">
+            @foreach (var k in Enum.GetValues<MigrationRecipeKindDto>())
+            {
+                <MudSelectItem Value="@k">@RecipeLabel(k)@(k == MigrationRecipeKindDto.NuGetModernization ? "" : " (planned)")</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_startBranch" Label="Branch (blank = default)" />
+        <MudText Typo="Typo.caption" Class="mt-2" Style="color: var(--mud-palette-text-secondary);">
+            Git URL: <code>@(_startGitUrl is { Length: > 0 } ? _startGitUrl : "—")</code>
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _showStart = false)">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="StartAsync"
+                   Disabled="@(_busy || _startRepoId is null)">Start</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* ---- Run-detail dialog ---- *@
+<MudDialog @bind-Visible="_showDetail" Options="_detailOptions">
+    <TitleContent>
+        Migration run
+        @if (_detail is not null)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@StatusColor(_detail.Status)" Class="ml-2">@_detail.Status</MudChip>
+        }
+    </TitleContent>
+    <DialogContent>
+        @if (_detail is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-1"><strong>@_detail.RepositoryName</strong> — @RecipeLabel(_detail.Recipe)</MudText>
+            <MudText Typo="Typo.body2" Class="mb-2">@_detail.Summary</MudText>
+            @if (_detail.FailureReason is { Length: > 0 })
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-2">@_detail.FailureReason</MudAlert>
+            }
+
+            @if (_detail.Diff is { Length: > 0 })
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-2">Proposed diff</MudText>
+                <pre style="max-height: 340px; overflow: auto; background: var(--mud-palette-background-grey); padding: 0.75rem; border-radius: 4px; font-size: 0.8em; white-space: pre;">@_detail.Diff</pre>
+            }
+            @if (_detail.Log is { Length: > 0 })
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-2">Run log</MudText>
+                <pre style="max-height: 200px; overflow: auto; background: var(--mud-palette-background-grey); padding: 0.75rem; border-radius: 4px; font-size: 0.8em; white-space: pre-wrap;">@_detail.Log</pre>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_detail is { Status: MigrationRunStatusDto.AwaitingReview })
+        {
+            <MudButton Color="Color.Error" Variant="Variant.Text" OnClick="RejectAsync" Disabled="_busy">Reject</MudButton>
+            <MudSpacer />
+            <MudButton Color="Color.Success" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Check"
+                       OnClick="ApproveAsync" Disabled="_busy">Approve</MudButton>
+        }
+        else
+        {
+            <MudSpacer />
+            <MudButton OnClick="@(() => _showDetail = false)">Close</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private IReadOnlyList<MigrationRunSummaryDto>? _runs;
+    private IReadOnlyList<RepositoryDto> _repos = Array.Empty<RepositoryDto>();
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+
+    private static readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+    private static readonly DialogOptions _detailOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
+
+    // Start form
+    private bool _showStart;
+    private Guid? _startRepoId;
+    private string _startRepoName = "";
+    private string _startGitUrl = "";
+    private string _startBranch = "";
+    private MigrationRecipeKindDto _startRecipe = MigrationRecipeKindDto.NuGetModernization;
+
+    // Detail
+    private bool _showDetail;
+    private MigrationRunDto? _detail;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (!Migration.IsConfigured) return;
+        _loading = true; _error = null; StateHasChanged();
+        try
+        {
+            _runs = await Migration.ListRunsAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; StateHasChanged(); }
+    }
+
+    private async void OpenStart()
+    {
+        _startRepoId = null; _startRepoName = ""; _startGitUrl = ""; _startBranch = "";
+        _startRecipe = MigrationRecipeKindDto.NuGetModernization;
+        _showStart = true;
+        try { _repos = await Jenkins.ListRepositoriesAsync(); }
+        catch (Exception ex) { Snackbar.Add($"Couldn't load repositories: {ex.Message}", Severity.Warning); }
+        StateHasChanged();
+    }
+
+    private void OnRepoPicked()
+    {
+        var repo = _repos.FirstOrDefault(r => r.Id == _startRepoId);
+        _startRepoName = repo?.Name ?? "";
+        _startGitUrl = repo?.GitUrl ?? "";
+    }
+
+    private async Task StartAsync()
+    {
+        if (_startRepoId is not { } id || string.IsNullOrWhiteSpace(_startGitUrl))
+        {
+            Snackbar.Add("Pick a repository first.", Severity.Warning);
+            return;
+        }
+        _busy = true;
+        try
+        {
+            await Migration.RequestAsync(new RequestMigrationRequest(
+                id, _startRepoName, _startGitUrl,
+                string.IsNullOrWhiteSpace(_startBranch) ? null : _startBranch,
+                _startRecipe, "web-admin"));
+            Snackbar.Add("Migration started — refresh to watch it reach review.", Severity.Success);
+            _showStart = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task OpenDetailAsync(Guid id)
+    {
+        _detail = null; _showDetail = true; StateHasChanged();
+        try { _detail = await Migration.GetRunAsync(id); }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        StateHasChanged();
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_detail is null) return;
+        _busy = true;
+        try
+        {
+            await Migration.ApproveAsync(_detail.Id, "web-admin");
+            Snackbar.Add("Approved.", Severity.Success);
+            _showDetail = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_detail is null) return;
+        _busy = true;
+        try
+        {
+            await Migration.RejectAsync(_detail.Id, "web-admin", null);
+            Snackbar.Add("Rejected.", Severity.Info);
+            _showDetail = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private static Color StatusColor(MigrationRunStatusDto s) => s switch
+    {
+        MigrationRunStatusDto.AwaitingReview => Color.Warning,
+        MigrationRunStatusDto.Succeeded => Color.Success,
+        MigrationRunStatusDto.Failed => Color.Error,
+        MigrationRunStatusDto.Rejected => Color.Default,
+        _ => Color.Info, // Pending / Running
+    };
+
+    private static string RecipeLabel(MigrationRecipeKindDto r) => r switch
+    {
+        MigrationRecipeKindDto.NuGetModernization => "NuGet modernization",
+        MigrationRecipeKindDto.FrameworkUpgrade => "Framework upgrade",
+        MigrationRecipeKindDto.StranglerExtraction => "Strangler extraction",
+        _ => r.ToString(),
+    };
+}

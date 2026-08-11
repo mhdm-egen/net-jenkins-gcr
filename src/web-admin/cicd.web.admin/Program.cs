@@ -149,6 +149,17 @@ builder.Services.AddHttpClient<MeteringApiClient>(c =>
     c.Timeout = TimeSpan.FromSeconds(30);
 });
 
+// Code-migration engine cockpit — typed client to list/request/approve/reject migration runs.
+var migrationApiOptions = builder.Configuration.GetSection(Cicd.Web.Admin.Services.Migration.MigrationApiOptions.SectionName)
+                              .Get<Cicd.Web.Admin.Services.Migration.MigrationApiOptions>()
+                          ?? new Cicd.Web.Admin.Services.Migration.MigrationApiOptions();
+builder.Services.AddHttpClient<Cicd.Web.Admin.Services.Migration.MigrationApiClient>(c =>
+{
+    if (!string.IsNullOrWhiteSpace(migrationApiOptions.BaseUrl))
+        c.BaseAddress = new Uri(migrationApiOptions.BaseUrl.EndsWith('/') ? migrationApiOptions.BaseUrl : migrationApiOptions.BaseUrl + "/");
+    c.Timeout = TimeSpan.FromSeconds(30);
+});
+
 // Scheduled storage-gauge collector — the piece MeterType.Gauge and the storage MeterKind values
 // were reserved for and never got. Samples Nexus repository sizes and posts them as gauges. Runs
 // here rather than in metering-api because INexusClient lives here; metering-api stays a pure
