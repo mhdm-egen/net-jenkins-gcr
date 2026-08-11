@@ -112,6 +112,9 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
             // Optional: verify the bumps compile, and (if AI is configured) fix the breaks.
             var buildNote = await VerifyAndRepairAsync(workRoot, context, Step, cancellationToken).ConfigureAwait(false);
 
+            // The verify build produces bin/ + obj/; drop them so the proposed diff is source-only.
+            CleanBuildOutput(workRoot, Step);
+
             string diff;
             using (var repo = new Repository(workRoot))
             {
@@ -228,6 +231,30 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         var lastFence = t.LastIndexOf("```", StringComparison.Ordinal);
         if (lastFence >= 0) t = t[..lastFence];
         return t.TrimEnd('\n');
+    }
+
+    /// <summary>Remove build output (bin/ + obj/ dirs) the verify build produced, so the proposed
+    /// diff reflects only source changes. Best-effort; materializes the list before deleting.</summary>
+    private static void CleanBuildOutput(string root, Action<string> step)
+    {
+        try
+        {
+            var dirs = Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
+                .Where(d => Path.GetFileName(d) is { } n
+                    && (n.Equals("bin", StringComparison.OrdinalIgnoreCase) || n.Equals("obj", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            foreach (var d in dirs)
+            {
+                if (!Directory.Exists(d)) continue; // already removed as a child of an earlier delete
+                foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(d, recursive: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            step($"(build-output cleanup warning: {ex.Message})");
+        }
     }
 
     private static void SafeDelete(string dir, Action<string> step)
