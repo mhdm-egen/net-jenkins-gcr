@@ -183,6 +183,7 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.MapRepositoryEndpoints();
+app.MapAdoptionEndpoints();
 app.MapBuildEndpoints();
 app.MapHandoffEndpoints();
 app.MapPipelineEndpoints();

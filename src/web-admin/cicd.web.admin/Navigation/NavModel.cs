@@ -77,6 +77,11 @@ public static class NavModel
             new("Repositories", "ci/repositories", Icons.Material.Filled.Source),
             new("Pipelines",    "ci/pipelines",    Icons.Material.Filled.AccountTree),
         ], []),
+        new("adoption", "Adoption", Icons.Material.Filled.MoveUp,
+        [
+            new("Migration board", "adoption",         Icons.Material.Filled.ViewKanban, Match: NavLinkMatch.All),
+            new("Onboard a repo",  "adoption/onboard", Icons.Material.Filled.RocketLaunch),
+        ], []),
         new("deployment", "Deployment", Icons.Material.Filled.RocketLaunch,
         [
             new("Services",     "deployment/services",     Icons.Material.Filled.Apps),

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Jenkins.Contracts.Adoption;
 using Jenkins.Contracts.Builds;
 using Jenkins.Contracts.Handoffs;
 using Jenkins.Contracts.Pipelines;
@@ -64,6 +65,32 @@ public sealed class JenkinsApiClient
 
     public Task<DeployableComponentDto> MapComponentAsync(Guid repositoryId, MapComponentRequest body, CancellationToken ct = default)
         => PostJsonAsync<MapComponentRequest, DeployableComponentDto>($"api/jenkins/repositories/{repositoryId}/components", body, ct);
+
+    // ---- Adoption (migration plans) ----
+
+    public async Task<IReadOnlyList<AdoptionTargetDto>> ListAdoptionTargetsAsync(CancellationToken ct = default)
+    {
+        var list = await _http.GetFromJsonAsync<List<AdoptionTargetDto>>("api/jenkins/adoption", Json, ct).ConfigureAwait(false);
+        return list ?? new List<AdoptionTargetDto>();
+    }
+
+    public async Task<AdoptionTargetDto?> GetAdoptionTargetAsync(Guid repositoryId, CancellationToken ct = default)
+    {
+        var resp = await _http.GetAsync($"api/jenkins/adoption/{repositoryId}", ct).ConfigureAwait(false);
+        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadFromJsonAsync<AdoptionTargetDto>(Json, ct).ConfigureAwait(false);
+    }
+
+    public Task<AdoptionTargetDto> UpsertAdoptionTargetAsync(UpsertAdoptionTargetRequest body, CancellationToken ct = default)
+        => PostJsonAsync<UpsertAdoptionTargetRequest, AdoptionTargetDto>("api/jenkins/adoption", body, ct);
+
+    public async Task DeleteAdoptionTargetAsync(Guid repositoryId, CancellationToken ct = default)
+    {
+        using var resp = await _http.DeleteAsync($"api/jenkins/adoption/{repositoryId}", ct).ConfigureAwait(false);
+        if (resp.StatusCode == HttpStatusCode.NotFound) return;
+        await EnsureOkAsync(resp, ct).ConfigureAwait(false);
+    }
 
     // ---- Builds ----
 

@@ -1,3 +1,4 @@
+using Jenkins.Domain.Adoption;
 using Jenkins.Domain.Builds;
 using Jenkins.Domain.Handoffs;
 using Jenkins.Domain.Pipelines;
@@ -25,6 +26,8 @@ public sealed class JenkinsCiDbContext : DbContext
 
     public DbSet<SourceRepository> Repositories => Set<SourceRepository>();
     public DbSet<DeployableComponent> DeployableComponents => Set<DeployableComponent>();
+
+    public DbSet<AdoptionTarget> AdoptionTargets => Set<AdoptionTarget>();
 
     public DbSet<Build> Builds => Set<Build>();
     public DbSet<BuildArtifact> BuildArtifacts => Set<BuildArtifact>();

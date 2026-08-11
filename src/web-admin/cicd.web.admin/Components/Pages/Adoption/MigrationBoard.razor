@@ -1,0 +1,290 @@
+@page "/adoption"
+@inject JenkinsApiClient Jenkins
+@inject DeploymentApiClient Deployment
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>Adoption — Migration board</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h4">Migration board</MudText>
+    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+        strangler-fig onboarding — each repo's live stage &amp; migration plan
+    </MudText>
+    <MudSpacer />
+    <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
+               OnClick="LoadAsync" Disabled="_loading">Refresh</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.RocketLaunch"
+               OnClick="@(() => Nav.NavigateTo("/adoption/onboard"))">Onboard a repo</MudButton>
+</MudStack>
+
+@if (_error is { Length: > 0 })
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="my-2">@_error</MudAlert>
+}
+
+@* ---- Summary tiles ---- *@
+@if (_states is not null)
+{
+    <MudGrid Class="mb-2">
+        <MudItem xs="6" sm="3">
+            <MudPaper Elevation="1" Class="pa-3" Style="text-align:center;">
+                <MudText Typo="Typo.h4">@_states.Count</MudText>
+                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">tracked repos</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudPaper Elevation="1" Class="pa-3" Style="text-align:center;">
+                <MudText Typo="Typo.h4" Color="Color.Success">@_states.Count(s => s.ReachedStage >= MigrationStage.AutoDeploy)</MudText>
+                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">autonomous (auto-deploy)</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudPaper Elevation="1" Class="pa-3" Style="text-align:center;">
+                <MudText Typo="Typo.h4" Color="Color.Info">@_states.Count(s => s.ReachedStage is >= MigrationStage.HasService and < MigrationStage.AutoDeploy)</MudText>
+                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">in progress</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudPaper Elevation="1" Class="pa-3" Style="text-align:center;">
+                <MudText Typo="Typo.h4">@_states.Count(s => s.Plan is not null)</MudText>
+                <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">with a plan</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+<MudPaper Elevation="1" Class="pa-4">
+    @if (_loading && _states is null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_states is { Count: 0 })
+    {
+        <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+            No repositories tracked yet. Click <strong>Onboard a repo</strong> to start one up the ladder.
+        </MudText>
+    }
+    else if (_states is not null)
+    {
+        <MudTable Items="@_states" Dense="true" Hover="true" T="RepoMigrationState">
+            <HeaderContent>
+                <MudTh>Repository</MudTh>
+                <MudTh>Owner</MudTh>
+                <MudTh Style="width: 8rem;">Target date</MudTh>
+                <MudTh Style="width: 9rem;">Phase</MudTh>
+                <MudTh Style="width: 22rem;">Stage</MudTh>
+                <MudTh>Guardrails</MudTh>
+                <MudTh Style="width: 12rem; text-align: right;"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>
+                    @context.Repository.Name
+                    @if (context.Repository.BuildKind == BuildKindDto.Aspire)
+                    { <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled" Class="ml-1">Aspire</MudChip> }
+                </MudTd>
+                <MudTd>
+                    @if (!string.IsNullOrWhiteSpace(context.Plan?.Owner))
+                    { @context.Plan!.Owner }
+                    else
+                    { <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">—</MudText> }
+                </MudTd>
+                <MudTd>
+                    @if (context.Plan?.TargetDate is { } d)
+                    { @d.ToString("yyyy-MM-dd") }
+                    else
+                    { <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">—</MudText> }
+                </MudTd>
+                <MudTd>
+                    @if (context.Plan is { } p)
+                    { <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@PhaseLabel(p.Phase)</MudChip> }
+                    else
+                    { <MudText Typo="Typo.caption" Style="color: var(--mud-palette-text-secondary);">no plan</MudText> }
+                </MudTd>
+                <MudTd>
+                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                        @foreach (var (stage, label) in MigrationStageDeriver.Ladder)
+                        {
+                            var na = stage == MigrationStage.Previews && !context.PreviewsApplicable;
+                            var reached = !na && (int)context.ReachedStage >= (int)stage;
+                            <MudTooltip Text="@(na ? $"{label} (n/a)" : label)">
+                                <MudIcon Size="Size.Small"
+                                         Icon="@(na ? Icons.Material.Filled.RemoveCircleOutline
+                                                    : reached ? Icons.Material.Filled.CheckCircle
+                                                              : Icons.Material.Filled.RadioButtonUnchecked)"
+                                         Color="@(na ? Color.Default : reached ? Color.Success : Color.Default)" />
+                            </MudTooltip>
+                        }
+                    </MudStack>
+                </MudTd>
+                <MudTd>
+                    @foreach (var g in context.Guardrails)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Filled"
+                                 Color="@(g == "Protected env" ? Color.Warning : Color.Info)" Class="mr-1">@g</MudChip>
+                    }
+                </MudTd>
+                <MudTd Style="text-align: right; white-space: nowrap;">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlayArrow"
+                               OnClick="@(() => Nav.NavigateTo($"/adoption/onboard?repositoryId={context.Repository.Id}"))">
+                        Continue
+                    </MudButton>
+                    <MudTooltip Text="Edit plan">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenPlan(context))" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudPaper>
+
+@* ---- Plan (metadata) dialog ---- *@
+<MudDialog @bind-Visible="_showPlan" Options="_dialogOptions">
+    <TitleContent>Migration plan — @_planRepoName</TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_plan.Owner" Label="Owner" HelperText="who drives this repo up the ladder" />
+        <MudDatePicker @bind-Date="_plan.TargetDate" Label="Target date" Clearable="true" />
+        <MudSelect @bind-Value="_plan.Phase" Label="Target phase" T="AdoptionPhaseDto">
+            @foreach (var ph in Enum.GetValues<AdoptionPhaseDto>())
+            {
+                <MudSelectItem Value="@ph">@PhaseLabel(ph)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_plan.Notes" Label="Notes" Lines="3" />
+    </DialogContent>
+    <DialogActions>
+        @if (_planExists)
+        {
+            <MudButton Color="Color.Error" Variant="Variant.Text" OnClick="DeletePlanAsync" Disabled="_busy">Delete plan</MudButton>
+        }
+        <MudSpacer />
+        <MudButton OnClick="@(() => _showPlan = false)">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SavePlanAsync" Disabled="_busy">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private IReadOnlyList<RepoMigrationState>? _states;
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+
+    private static readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true };
+
+    private bool _showPlan;
+    private bool _planExists;
+    private Guid _planRepoId;
+    private string _planRepoName = "";
+    private PlanForm _plan = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _error = null; StateHasChanged();
+        try
+        {
+            var repos = await Jenkins.ListRepositoriesAsync();
+            var plans = await Jenkins.ListAdoptionTargetsAsync();
+
+            // Deployment-side reads are best-effort: if deployment-api is down the board still
+            // renders repos at their Registered/Building rungs (soft-fail, like the other pages).
+            var services = await SafeAsync(() => Deployment.ListServicesAsync(), Array.Empty<ServiceDto>());
+            var environments = await SafeAsync(() => Deployment.ListEnvironmentsAsync(), Array.Empty<EnvironmentDto>());
+            var mappings = await SafeAsync(() => Deployment.ListMappingsAsync(), Array.Empty<DeploymentMappingDto>());
+            var aspireApps = await SafeAsync(() => Deployment.ListAspireAppsAsync(), Array.Empty<AspireApplicationDto>());
+            var previews = await SafeAsync(() => Deployment.ListPreviewsAsync(), Array.Empty<PreviewEnvironmentDto>());
+
+            var buildsByRepo = new Dictionary<Guid, IReadOnlyList<BuildSummaryDto>>();
+            foreach (var r in repos)
+                buildsByRepo[r.Id] = await SafeAsync(() => Jenkins.ListBuildsAsync(r.Id, take: 20), Array.Empty<BuildSummaryDto>());
+
+            _states = MigrationStageDeriver.Derive(
+                repos, buildsByRepo, services, environments, mappings, aspireApps, previews, plans);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static async Task<IReadOnlyList<T>> SafeAsync<T>(Func<Task<IReadOnlyList<T>>> read, IReadOnlyList<T> fallback)
+    {
+        try { return await read(); }
+        catch { return fallback; }
+    }
+
+    private void OpenPlan(RepoMigrationState s)
+    {
+        _planRepoId = s.Repository.Id;
+        _planRepoName = s.Repository.Name;
+        _planExists = s.Plan is not null;
+        _plan = new PlanForm
+        {
+            Owner = s.Plan?.Owner ?? "",
+            TargetDate = s.Plan?.TargetDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : null,
+            Phase = s.Plan?.Phase ?? AdoptionPhaseDto.Planned,
+            Notes = s.Plan?.Notes ?? "",
+        };
+        _showPlan = true;
+    }
+
+    private async Task SavePlanAsync()
+    {
+        _busy = true;
+        try
+        {
+            var date = _plan.TargetDate is { } dt ? DateOnly.FromDateTime(dt) : (DateOnly?)null;
+            await Jenkins.UpsertAdoptionTargetAsync(new UpsertAdoptionTargetRequest(
+                _planRepoId,
+                string.IsNullOrWhiteSpace(_plan.Owner) ? null : _plan.Owner,
+                date,
+                _plan.Phase,
+                string.IsNullOrWhiteSpace(_plan.Notes) ? null : _plan.Notes));
+            Snackbar.Add($"Saved plan for '{_planRepoName}'.", Severity.Success);
+            _showPlan = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeletePlanAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Jenkins.DeleteAdoptionTargetAsync(_planRepoId);
+            Snackbar.Add($"Deleted plan for '{_planRepoName}'.", Severity.Success);
+            _showPlan = false;
+            await LoadAsync();
+        }
+        catch (Exception ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private static string PhaseLabel(AdoptionPhaseDto phase) => phase switch
+    {
+        AdoptionPhaseDto.Planned     => "Planned",
+        AdoptionPhaseDto.CiOnly      => "CI only",
+        AdoptionPhaseDto.DevTest     => "Dev/Test",
+        AdoptionPhaseDto.Promotion   => "Promotion",
+        AdoptionPhaseDto.Production   => "Production",
+        AdoptionPhaseDto.Autonomous  => "Autonomous",
+        AdoptionPhaseDto.Modularized => "Modularized",
+        _ => phase.ToString(),
+    };
+
+    private sealed class PlanForm
+    {
+        public string Owner { get; set; } = "";
+        public DateTime? TargetDate { get; set; }
+        public AdoptionPhaseDto Phase { get; set; } = AdoptionPhaseDto.Planned;
+        public string Notes { get; set; } = "";
+    }
+}

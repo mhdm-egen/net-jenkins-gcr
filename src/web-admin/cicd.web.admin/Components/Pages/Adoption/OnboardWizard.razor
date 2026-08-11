@@ -1,0 +1,493 @@
+@page "/adoption/onboard"
+@using Jenkins.Contracts.Pipelines
+@using Jenkins.Contracts.PipelineRuns
+@inject JenkinsApiClient Jenkins
+@inject DeploymentApiClient Deployment
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>Adoption — Onboard a repo</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="/adoption" />
+    <MudIcon Icon="@Icons.Material.Filled.RocketLaunch" Color="Color.Primary" />
+    <MudText Typo="Typo.h4">Onboard a repo</MudText>
+    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-secondary);">
+        guided strangler-fig migration — one rung at a time
+    </MudText>
+</MudStack>
+
+<MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+    Each step calls the real control-plane APIs and logs the result. Steps are <b>additive</b> — if something
+    already exists it's reused. You can leave and resume from the <a href="/adoption">Migration board</a> at any time.
+</MudAlert>
+
+<MudPaper Elevation="1" Class="pa-4 mb-4">
+    <MudStepper @bind-ActiveIndex="_index" NonLinear="true">
+        <ChildContent>
+
+            @* ---- 1. Plan ---- *@
+            <MudStep Title="Plan" SecondaryText="owner &amp; intent" @bind-Completed="_done[0]">
+                <MudText Typo="Typo.body2" Class="mb-3">Who owns this migration and what's the target?</MudText>
+                <MudTextField @bind-Value="_plan.Owner" Label="Owner" />
+                <MudDatePicker @bind-Date="_plan.TargetDate" Label="Target date" Clearable="true" />
+                <MudSelect @bind-Value="_plan.Phase" Label="Target phase" T="AdoptionPhaseDto">
+                    @foreach (var ph in Enum.GetValues<AdoptionPhaseDto>())
+                    { <MudSelectItem Value="@ph">@PhaseLabel(ph)</MudSelectItem> }
+                </MudSelect>
+                <MudTextField @bind-Value="_plan.Notes" Label="Notes" Lines="2" />
+                <MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="ApplyPlanAsync" Disabled="_busy">
+                    @(_repoId is null ? "Save plan (applied after register)" : "Save plan")
+                </MudButton>
+            </MudStep>
+
+            @* ---- 2. Register repo ---- *@
+            <MudStep Title="Register" SecondaryText="track the repo" @bind-Completed="_done[1]">
+                @if (_repoId is { } rid)
+                {
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-2">
+                        Tracking <b>@_reg.Name</b> (@_reg.BuildKind) — id <code>@rid</code>.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_reg.Name" Label="Name" Required="true" />
+                    <MudTextField @bind-Value="_reg.GitUrl" Label="Git URL" Required="true" />
+                    <MudSelect @bind-Value="_reg.Provider" Label="Provider" T="RepositoryProviderDto">
+                        @foreach (var p in Enum.GetValues<RepositoryProviderDto>()) { <MudSelectItem Value="@p">@p</MudSelectItem> }
+                    </MudSelect>
+                    <MudTextField @bind-Value="_reg.DefaultBranch" Label="Default branch" />
+                    <MudSelect @bind-Value="_reg.BuildKind" Label="Build kind" T="BuildKindDto" @bind-Value:after="OnBuildKindChanged">
+                        @foreach (var k in Enum.GetValues<BuildKindDto>()) { <MudSelectItem Value="@k">@k</MudSelectItem> }
+                    </MudSelect>
+                    <MudTextField @bind-Value="_reg.CiJobName" Label="CI job name" />
+                    <MudTextField @bind-Value="_reg.BaseVersion" Label="Base version (BASE_VER)" />
+                    @if (_reg.BuildKind == BuildKindDto.Aspire)
+                    {
+                        <MudTextField @bind-Value="_reg.AppHostPath" Label="AppHost path (blank = auto-discover)" />
+                    }
+                    <MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="ApplyRegisterAsync" Disabled="_busy">
+                        Register repository
+                    </MudButton>
+                }
+            </MudStep>
+
+            @* ---- 3. Pipeline ---- *@
+            <MudStep Title="Pipeline" SecondaryText="build definition" @bind-Completed="_done[2]">
+                <MudText Typo="Typo.body2" Class="mb-2">Pick the pipeline that builds this repo (the seeded
+                    "CICD Main" / Aspire build usually works).</MudText>
+                <MudSelect @bind-Value="_pipelineId" Label="Pipeline" T="Guid?">
+                    @foreach (var pl in _pipelines)
+                    { <MudSelectItem T="Guid?" Value="@pl.Id">@pl.Name (@pl.StageCount stages)</MudSelectItem> }
+                </MudSelect>
+                <MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="ApplyPipelineAsync" Disabled="_busy">
+                    Use this pipeline
+                </MudButton>
+            </MudStep>
+
+            @* ---- 4. First build ---- *@
+            <MudStep Title="First build" SecondaryText="get to green" @bind-Completed="_done[3]">
+                <MudText Typo="Typo.body2" Class="mb-2">Trigger a build and watch it reach green.</MudText>
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.PlayArrow"
+                               OnClick="StartBuildAsync" Disabled="@(_busy || _pipelineId is null || _repoId is null)">
+                        Start build
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+                               OnClick="CheckBuildAsync" Disabled="@(_busy || _lastRunId is null)">
+                        Check status
+                    </MudButton>
+                    <MudButton Variant="Variant.Text" Href="/jenkins/orchestrator" Target="_blank"
+                               StartIcon="@Icons.Material.Filled.OpenInNew">
+                        Open orchestrator
+                    </MudButton>
+                </MudStack>
+                @if (_lastRunStatus is { } st)
+                {
+                    <MudChip T="string" Class="mt-2" Size="Size.Small" Variant="Variant.Filled"
+                             Color="@(st == PipelineRunStatusDto.Succeeded ? Color.Success : st == PipelineRunStatusDto.Failed ? Color.Error : Color.Info)">
+                        @st
+                    </MudChip>
+                }
+            </MudStep>
+
+            @* ---- 5. Deployment target ---- *@
+            <MudStep Title="Deploy target" SecondaryText="service &amp; environment" @bind-Completed="_done[4]">
+                @if (_reg.BuildKind == BuildKindDto.Aspire)
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2">Register an Aspire app and its target environment.</MudText>
+                    <MudTextField @bind-Value="_aspire.AppName" Label="Aspire app name" />
+                    <MudTextField @bind-Value="_aspire.ManifestSource" Label="Manifest source (URL / path)" />
+                    <MudTextField @bind-Value="_env.Name" Label="Environment name" />
+                    <MudTextField @bind-Value="_env.KubeContext" Label="Kubernetes context" />
+                    <MudTextField @bind-Value="_env.KubeNamespace" Label="Kubernetes namespace" />
+                    <MudSwitch T="bool" @bind-Value="_env.IsProtected" Color="Color.Warning" Label="Protected (requires approval)" />
+                    <MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="ApplyAspireTargetAsync" Disabled="_busy">
+                        Create app + environment
+                    </MudButton>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2">Create the deployment service, a Cloud Run environment,
+                        map them, and wire the repo's container to the service.</MudText>
+                    <MudTextField @bind-Value="_std.ContainerName" Label="Container image name" HelperText="e.g. egen/web-app — matched against produced artifacts" />
+                    <MudTextField @bind-Value="_std.ServiceName" Label="Deployment service name" />
+                    <MudTextField @bind-Value="_env.Name" Label="Environment name" />
+                    <MudTextField @bind-Value="_std.CloudRunServiceName" Label="Cloud Run service name" />
+                    <MudTextField @bind-Value="_env.GcpProject" Label="GCP project" />
+                    <MudTextField @bind-Value="_env.Region" Label="Region" />
+                    <MudTextField @bind-Value="_env.GarRepository" Label="GAR repository" />
+                    <MudSwitch T="bool" @bind-Value="_env.IsProtected" Color="Color.Warning" Label="Protected (requires approval)" />
+                    <MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="ApplyStandardTargetAsync" Disabled="_busy">
+                        Create service + env + mapping
+                    </MudButton>
+                }
+            </MudStep>
+
+            @* ---- 6. Autonomy ---- *@
+            <MudStep Title="Autonomy" SecondaryText="turn on auto-deploy" @bind-Completed="_done[5]">
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-2">
+                    Turn on auto-deploy only once you're confident — mark the target environment <b>protected</b> first
+                    so promotions still wait for a human on protected envs (the safety net before autonomy).
+                </MudAlert>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.AutoMode"
+                           OnClick="ApplyAutonomyAsync" Disabled="@(_busy || (_mappingId is null && _aspireAppId is null))">
+                    Enable auto-deploy
+                </MudButton>
+            </MudStep>
+
+            @* ---- 7. Done ---- *@
+            <MudStep Title="Done" SecondaryText="review" @bind-Completed="_done[6]">
+                <MudText Typo="Typo.body1" Class="mb-2">🎉 This repo is on the ladder.</MudText>
+                <MudText Typo="Typo.body2" Class="mb-3" Style="color: var(--mud-palette-text-secondary);">
+                    Advance its declared phase and head back to the board to see its derived stage.
+                </MudText>
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="FinishAsync" Disabled="_busy">
+                        Mark autonomous &amp; finish
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Href="/adoption">Back to board</MudButton>
+                </MudStack>
+            </MudStep>
+
+        </ChildContent>
+    </MudStepper>
+</MudPaper>
+
+@if (_log.Count > 0)
+{
+    <MudPaper Elevation="1" Class="pa-4">
+        <DeleteLog Lines="_log" Label="Onboarding progress" DisplayLines="14" />
+    </MudPaper>
+}
+
+@code {
+    [Parameter, SupplyParameterFromQuery(Name = "repositoryId")]
+    public Guid? RepositoryId { get; set; }
+
+    private int _index;
+    private bool _busy;
+    private readonly bool[] _done = new bool[7];
+    private readonly List<string> _log = new();
+
+    // Working state threaded across steps.
+    private Guid? _repoId;
+    private Guid? _pipelineId;
+    private Guid? _lastRunId;
+    private PipelineRunStatusDto? _lastRunStatus;
+    private Guid? _serviceId;
+    private Guid? _environmentId;
+    private Guid? _mappingId;
+    private Guid? _aspireAppId;
+
+    private IReadOnlyList<PipelineSummaryDto> _pipelines = Array.Empty<PipelineSummaryDto>();
+
+    private readonly PlanForm _plan = new();
+    private readonly RegisterForm _reg = new();
+    private readonly EnvForm _env = new();
+    private readonly StandardForm _std = new();
+    private readonly AspireForm _aspire = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _pipelines = await SafeAsync(() => Jenkins.ListPipelinesAsync(), Array.Empty<PipelineSummaryDto>());
+        if (_pipelines.Count > 0) _pipelineId = _pipelines[0].Id;
+
+        if (RepositoryId is { } rid)
+        {
+            var repo = await SafeOneAsync(() => Jenkins.GetRepositoryAsync(rid));
+            if (repo is not null)
+            {
+                _repoId = repo.Id;
+                _reg.Name = repo.Name;
+                _reg.GitUrl = repo.GitUrl;
+                _reg.Provider = repo.Provider;
+                _reg.DefaultBranch = repo.DefaultBranch;
+                _reg.CiJobName = repo.CiJobName;
+                _reg.BaseVersion = repo.BaseVersion;
+                _reg.BuildKind = repo.BuildKind;
+                _reg.AppHostPath = repo.AppHostPath ?? "";
+                _done[1] = true;
+                if (repo.Components.Count > 0) _std.ContainerName = repo.Components[0].ContainerName;
+
+                var plan = await SafeOneAsync(() => Jenkins.GetAdoptionTargetAsync(rid));
+                if (plan is not null)
+                {
+                    _plan.Owner = plan.Owner ?? "";
+                    _plan.TargetDate = plan.TargetDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : null;
+                    _plan.Phase = plan.Phase;
+                    _plan.Notes = plan.Notes ?? "";
+                    _done[0] = true;
+                }
+                _index = 2; // resume past plan + register
+            }
+        }
+    }
+
+    // ---- Step 1: plan ----
+    private async Task ApplyPlanAsync()
+    {
+        if (_repoId is null)
+        {
+            Log("Plan captured — it will be saved after the repo is registered.");
+            _done[0] = true;
+            return;
+        }
+        await Safe("save plan", async () =>
+        {
+            await UpsertPlanAsync(_plan.Phase);
+            Log("Plan saved.");
+            _done[0] = true;
+        });
+    }
+
+    private Task UpsertPlanAsync(AdoptionPhaseDto phase)
+    {
+        var date = _plan.TargetDate is { } dt ? DateOnly.FromDateTime(dt) : (DateOnly?)null;
+        return Jenkins.UpsertAdoptionTargetAsync(new UpsertAdoptionTargetRequest(
+            _repoId!.Value,
+            string.IsNullOrWhiteSpace(_plan.Owner) ? null : _plan.Owner,
+            date,
+            phase,
+            string.IsNullOrWhiteSpace(_plan.Notes) ? null : _plan.Notes));
+    }
+
+    // ---- Step 2: register ----
+    private async Task ApplyRegisterAsync()
+    {
+        await Safe("register repository", async () =>
+        {
+            var appHost = string.IsNullOrWhiteSpace(_reg.AppHostPath) ? null : _reg.AppHostPath;
+            var repo = await Jenkins.RegisterRepositoryAsync(new RegisterRepositoryRequest(
+                _reg.Name, _reg.GitUrl, _reg.Provider, _reg.DefaultBranch, _reg.CiJobName, _reg.BaseVersion, _reg.BuildKind, appHost));
+            _repoId = repo.Id;
+            Log($"Registered '{repo.Name}' ({repo.BuildKind}).");
+            _done[1] = true;
+
+            // Persist the plan captured in step 1 now that we have a repo id.
+            await UpsertPlanAsync(_plan.Phase);
+            Log("Plan saved for the new repo.");
+            _done[0] = true;
+        });
+    }
+
+    private void OnBuildKindChanged()
+    {
+        if (_reg.BuildKind == BuildKindDto.Aspire && _reg.CiJobName is "cicd-build" or "")
+            _reg.CiJobName = "cicd-aspire-publish";
+        else if (_reg.BuildKind == BuildKindDto.Standard && _reg.CiJobName == "cicd-aspire-publish")
+            _reg.CiJobName = "cicd-build";
+    }
+
+    // ---- Step 3: pipeline ----
+    private Task ApplyPipelineAsync()
+    {
+        if (_pipelineId is null) { Snackbar.Add("Pick a pipeline first.", Severity.Warning); return Task.CompletedTask; }
+        Log($"Using pipeline {_pipelines.FirstOrDefault(p => p.Id == _pipelineId)?.Name ?? _pipelineId.ToString()}.");
+        _done[2] = true;
+        return Task.CompletedTask;
+    }
+
+    // ---- Step 4: first build ----
+    private async Task StartBuildAsync()
+    {
+        await Safe("start build", async () =>
+        {
+            _lastRunId = await Jenkins.StartPipelineRunAsync(_pipelineId!.Value,
+                new StartPipelineRunRequest(_repoId, "onboard-wizard", _reg.DefaultBranch));
+            _lastRunStatus = PipelineRunStatusDto.Running;
+            Log($"Build started (run {_lastRunId}). Use 'Check status' or the orchestrator to watch it.");
+        });
+    }
+
+    private async Task CheckBuildAsync()
+    {
+        await Safe("check build", async () =>
+        {
+            var run = await Jenkins.GetPipelineRunAsync(_lastRunId!.Value);
+            if (run is null) { Log("Run not found yet."); return; }
+            _lastRunStatus = run.Status;
+            Log($"Run status: {run.Status}{(run.FailureReason is { } r ? $" — {r}" : "")}.");
+            if (run.Status == PipelineRunStatusDto.Succeeded) _done[3] = true;
+        });
+    }
+
+    // ---- Step 5: deployment target ----
+    private async Task ApplyStandardTargetAsync()
+    {
+        await Safe("create deployment target", async () =>
+        {
+            var svc = await Deployment.CreateServiceAsync(new CreateServiceRequest(_std.ServiceName, _std.ContainerName));
+            _serviceId = svc.Id;
+            Log($"Service '{svc.Name}' created (container {svc.ContainerName}).");
+
+            var env = await Deployment.CreateEnvironmentAsync(new CreateEnvironmentRequest(
+                _env.Name, _env.GcpProject, _env.Region, _env.GarRepository, null, null, _env.IsProtected));
+            _environmentId = env.Id;
+            Log($"Environment '{env.Name}' created{(env.IsProtected ? " (protected)" : "")}.");
+
+            await Deployment.CreateMappingAsync(new CreateMappingRequest(
+                svc.Id, env.Id, _std.CloudRunServiceName, null, AutoDeploy: false, Steps: null));
+            var mapping = (await Deployment.ListMappingsAsync(svc.Id)).FirstOrDefault(m => m.EnvironmentId == env.Id);
+            _mappingId = mapping?.Id;
+            Log($"Mapping {svc.Name} → {env.Name} created.");
+
+            if (_repoId is { } rid && !string.IsNullOrWhiteSpace(_std.ContainerName))
+            {
+                await Jenkins.MapComponentAsync(rid, new MapComponentRequest(
+                    _std.ContainerName, svc.Id, svc.Name, AutoPublish: false));
+                Log($"Wired container '{_std.ContainerName}' → service '{svc.Name}'.");
+            }
+            _done[4] = true;
+        });
+    }
+
+    private async Task ApplyAspireTargetAsync()
+    {
+        await Safe("create Aspire target", async () =>
+        {
+            var env = await Deployment.CreateEnvironmentAsync(new CreateEnvironmentRequest(
+                _env.Name, null, null, null, _env.KubeContext, _env.KubeNamespace, _env.IsProtected));
+            _environmentId = env.Id;
+            Log($"Environment '{env.Name}' created{(env.IsProtected ? " (protected)" : "")}.");
+
+            var app = await Deployment.CreateAspireAppAsync(new CreateAspireApplicationRequest(
+                _aspire.AppName, null, env.Id, _aspire.ManifestSource, null, SourceKey: _reg.Name));
+            _aspireAppId = app.Id;
+            Log($"Aspire app '{app.Name}' created (sourceKey {_reg.Name}).");
+            _done[4] = true;
+        });
+    }
+
+    // ---- Step 6: autonomy ----
+    private async Task ApplyAutonomyAsync()
+    {
+        await Safe("enable auto-deploy", async () =>
+        {
+            if (_aspireAppId is { } appId)
+            {
+                await Deployment.SetAspireAutoDeployAsync(appId, true);
+                Log("Aspire auto-deploy enabled.");
+            }
+            else if (_mappingId is { } mid)
+            {
+                await Deployment.SetAutoDeployAsync(mid, true);
+                Log("Mapping auto-deploy enabled.");
+            }
+            _done[5] = true;
+        });
+    }
+
+    // ---- Step 7: finish ----
+    private async Task FinishAsync()
+    {
+        if (_repoId is not null)
+            await Safe("advance phase", async () =>
+            {
+                await UpsertPlanAsync(AdoptionPhaseDto.Autonomous);
+                Log("Phase advanced to Autonomous.");
+            });
+        _done[6] = true;
+        Snackbar.Add("Onboarding complete.", Severity.Success);
+        Nav.NavigateTo("/adoption");
+    }
+
+    // ---- helpers ----
+    private void Log(string message) => _log.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
+
+    private async Task Safe(string what, Func<Task> action)
+    {
+        _busy = true;
+        try { await action(); }
+        catch (Exception ex) { Log($"ERROR — {what}: {ex.Message}"); Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _busy = false; StateHasChanged(); }
+    }
+
+    private static async Task<IReadOnlyList<T>> SafeAsync<T>(Func<Task<IReadOnlyList<T>>> read, IReadOnlyList<T> fallback)
+    {
+        try { return await read(); }
+        catch { return fallback; }
+    }
+
+    private static async Task<T?> SafeOneAsync<T>(Func<Task<T?>> read) where T : class
+    {
+        try { return await read(); }
+        catch { return null; }
+    }
+
+    private static string PhaseLabel(AdoptionPhaseDto phase) => phase switch
+    {
+        AdoptionPhaseDto.Planned     => "Planned",
+        AdoptionPhaseDto.CiOnly      => "CI only",
+        AdoptionPhaseDto.DevTest     => "Dev/Test",
+        AdoptionPhaseDto.Promotion   => "Promotion",
+        AdoptionPhaseDto.Production   => "Production",
+        AdoptionPhaseDto.Autonomous  => "Autonomous",
+        AdoptionPhaseDto.Modularized => "Modularized",
+        _ => phase.ToString(),
+    };
+
+    private sealed class PlanForm
+    {
+        public string Owner { get; set; } = "";
+        public DateTime? TargetDate { get; set; }
+        public AdoptionPhaseDto Phase { get; set; } = AdoptionPhaseDto.Planned;
+        public string Notes { get; set; } = "";
+    }
+
+    private sealed class RegisterForm
+    {
+        public string Name { get; set; } = "";
+        public string GitUrl { get; set; } = "";
+        public RepositoryProviderDto Provider { get; set; } = RepositoryProviderDto.GitHub;
+        public string DefaultBranch { get; set; } = "main";
+        public string CiJobName { get; set; } = "cicd-build";
+        public string BaseVersion { get; set; } = "1.0.0";
+        public BuildKindDto BuildKind { get; set; } = BuildKindDto.Standard;
+        public string AppHostPath { get; set; } = "";
+    }
+
+    private sealed class EnvForm
+    {
+        public string Name { get; set; } = "dev";
+        public bool IsProtected { get; set; }
+        public string GcpProject { get; set; } = "";
+        public string Region { get; set; } = "us-west1";
+        public string GarRepository { get; set; } = "";
+        public string KubeContext { get; set; } = "";
+        public string KubeNamespace { get; set; } = "default";
+    }
+
+    private sealed class StandardForm
+    {
+        public string ContainerName { get; set; } = "";
+        public string ServiceName { get; set; } = "";
+        public string CloudRunServiceName { get; set; } = "";
+    }
+
+    private sealed class AspireForm
+    {
+        public string AppName { get; set; } = "";
+        public string ManifestSource { get; set; } = "";
+    }
+}

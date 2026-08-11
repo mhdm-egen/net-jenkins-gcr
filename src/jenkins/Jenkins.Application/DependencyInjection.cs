@@ -1,4 +1,5 @@
 using FluentValidation;
+using Jenkins.Application.Features.Adoption;
 using Jenkins.Application.Features.Builds;
 using Jenkins.Application.Features.Handoffs;
 using Jenkins.Application.Features.Pipelines;
@@ -29,6 +30,12 @@ public static class DependencyInjection
         services.AddScoped<MapComponentHandler>();
         services.AddScoped<ListRepositoriesHandler>();
         services.AddScoped<GetRepositoryByIdHandler>();
+
+        // Adoption (migration-plan) handlers.
+        services.AddScoped<UpsertAdoptionTargetHandler>();
+        services.AddScoped<DeleteAdoptionTargetHandler>();
+        services.AddScoped<ListAdoptionTargetsHandler>();
+        services.AddScoped<GetAdoptionTargetHandler>();
 
         // Build handlers.
         services.AddScoped<RecordBuildHandler>();

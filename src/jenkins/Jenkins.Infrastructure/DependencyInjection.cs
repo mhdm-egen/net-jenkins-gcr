@@ -1,4 +1,5 @@
 using Jenkins.Application.Abstractions;
+using Jenkins.Application.Features.Adoption;
 using Jenkins.Application.Features.Builds;
 using Jenkins.Application.Features.Handoffs;
 using Jenkins.Application.Features.Pipelines;
@@ -6,6 +7,7 @@ using Jenkins.Application.Features.PipelineRuns;
 using Jenkins.Application.Features.Repositories;
 using Jenkins.Client;
 using Jenkins.Domain.Abstractions;
+using Jenkins.Domain.Adoption;
 using Jenkins.Domain.Builds;
 using Jenkins.Domain.Handoffs;
 using Jenkins.Domain.Pipelines;
@@ -55,6 +57,7 @@ public static class DependencyInjection
 
         // Aggregate stores.
         services.AddScoped<ISourceRepositoryStore, SourceRepositoryStore>();
+        services.AddScoped<IAdoptionTargetStore, AdoptionTargetStore>();
         services.AddScoped<IBuildStore, BuildStore>();
         services.AddScoped<IContainerReleaseHandoffStore, ContainerReleaseHandoffStore>();
         services.AddScoped<IPipelineStore, PipelineStore>();
@@ -63,6 +66,7 @@ public static class DependencyInjection
 
         // Read-model readers.
         services.AddScoped<IRepositoryCatalogReader, EfRepositoryCatalogReader>();
+        services.AddScoped<IAdoptionTargetReader, EfAdoptionTargetReader>();
         services.AddScoped<IBuildCatalogReader, EfBuildCatalogReader>();
         services.AddScoped<IHandoffReader, EfHandoffReader>();
         services.AddScoped<IPipelineReader, EfPipelineReader>();
