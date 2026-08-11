@@ -133,6 +133,20 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  migration-api:
+    build:
+      context: ./src
+      dockerfile: migration/CodeMigration.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__AutoMigrate: "true"
+      ConnectionStrings__Migration: "Server=sqlserver;Database=Migration;User Id=sa;Password=${SA_PASSWORD:-Your_Strong_Pass123};TrustServerCertificate=True;MultipleActiveResultSets=True"
+    ports:
+      - "5340:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
   web-admin:
     build:
       context: ./src
@@ -151,6 +165,8 @@ services:
       Ai__ApiKey: ${AI_API_KEY:-}
       # Metering service — AI token usage is POSTed here for the cost ledger.
       Metering__Api__BaseUrl: "http://metering-api:8080"
+      # Code-migration engine — the migration board/launcher reads and drives runs here.
+      Migration__Api__BaseUrl: "http://migration-api:8080"
       # MCP gateway — the hub page reads its catalog/health; PublicUrl is shown in connect snippets.
       Mcp__Gateway__BaseUrl: "http://mcp-gateway:8080"
       Mcp__Gateway__PublicUrl: "http://localhost:5330/mcp"
@@ -161,6 +177,7 @@ services:
       - jenkins-api
       - redis
       - metering-api
+      - migration-api
       - mcp-gateway
 
   mcp-gateway:

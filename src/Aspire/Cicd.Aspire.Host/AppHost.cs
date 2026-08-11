@@ -99,6 +99,7 @@ var sql = builder.AddSqlServer("sql", password: sqlPassword).WithDataVolume();
 var jenkinsDb = sql.AddDatabase("JenkinsCi");
 var deploymentDb = sql.AddDatabase("Deployment");
 var meteringDb = sql.AddDatabase("Metering");
+var migrationDb = sql.AddDatabase("Migration");
 
 // RabbitMQ broker for the CI service's outbox/event publishing. Ephemeral (no data volume) —
 // Wolverine's per-service SQL outbox provides durability, so the broker itself is disposable.
@@ -364,6 +365,14 @@ var mcp = builder.AddProject<Projects.Mcp_Gateway>("mcp-gateway")
     .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"));
 
+// Code-migration engine — durable, human-in-the-loop migration jobs against a repo (first recipe:
+// NuGet modernization). Advisory: it produces a diff for review, never merges. Own SQL database.
+var migration = builder.AddProject<Projects.CodeMigration_Api>("migration-api")
+    .WithEndpoint("http", e => e.Port = 7232, createIfNotExists: false)
+    .WithReference(migrationDb)
+    .WaitFor(sql)
+    .WithEnvironment("Database__AutoMigrate", "true");
+
 builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WithReference(jenkins)
     .WaitFor(jenkins)
@@ -373,9 +382,12 @@ builder.AddProject<Projects.cicd_web_admin>("web-admin")
     .WaitFor(redis)
     .WithReference(metering)
     .WaitFor(metering)
+    .WithReference(migration)
+    .WaitFor(migration)
     .WithEnvironment("JenkinsApi__BaseUrl", jenkins.GetEndpoint("http"))
     .WithEnvironment("Deployment__Api__BaseUrl", deployment.GetEndpoint("http"))
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"))
+    .WithEnvironment("Migration__Api__BaseUrl", migration.GetEndpoint("http"))
     .WithEnvironment("Mcp__Gateway__BaseUrl", mcp.GetEndpoint("http"))
     // Anthropic API key (empty => AI features disabled, app still runs).
     .WithEnvironment("Ai__ApiKey", aiApiKey)
