@@ -5,6 +5,7 @@ using CodeMigration.Infrastructure.Messaging;
 using CodeMigration.Infrastructure.Persistence;
 using CodeMigration.Infrastructure.Persistence.Readers;
 using CodeMigration.Infrastructure.Persistence.Repositories;
+using CodeMigration.Infrastructure.Recipes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,18 @@ public static class DependencyInjection
 
         services.AddScoped<IMigrationRunStore, MigrationRunStore>();
         services.AddScoped<IMigrationRunReader, EfMigrationRunReader>();
+
+        // NuGet-modernization recipe: version source (nuget.org flat-container by default; point at a
+        // Nexus nuget proxy via Migration:NuGet:FlatContainerBaseUrl to constrain to your feed) + the
+        // clone/analyze/edit/diff runner.
+        var flatBase = configuration["Migration:NuGet:FlatContainerBaseUrl"]
+                       ?? "https://api.nuget.org/v3-flatcontainer/";
+        services.AddHttpClient<INuGetVersionSource, NuGetFlatContainerVersionSource>(c =>
+        {
+            c.BaseAddress = new Uri(flatBase.EndsWith('/') ? flatBase : flatBase + "/");
+            c.Timeout = TimeSpan.FromSeconds(20);
+        });
+        services.AddScoped<IMigrationRecipeRunner, MigrationRecipeRunner>();
 
         return services;
     }

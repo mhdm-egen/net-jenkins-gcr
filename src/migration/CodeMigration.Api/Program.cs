@@ -33,6 +33,9 @@ builder.Host.UseWolverine(opts =>
     // won't compile and runs stay Pending (mirrors deployment-api's repository handling).
     opts.CodeGeneration.AlwaysUseServiceLocationFor<IMigrationRunStore>();
     opts.CodeGeneration.AlwaysUseServiceLocationFor<IUnitOfWork>();
+    // The recipe runner has an injected typed HttpClient (the NuGet version source) that generated
+    // handler code can't construct inline — service-locate it too.
+    opts.CodeGeneration.AlwaysUseServiceLocationFor<CodeMigration.Application.Abstractions.IMigrationRecipeRunner>();
 
     // Agent-driven migration runs can take minutes; don't let Wolverine's 60s default cancel the handler.
     opts.DefaultExecutionTimeout = TimeSpan.FromMinutes(30);
