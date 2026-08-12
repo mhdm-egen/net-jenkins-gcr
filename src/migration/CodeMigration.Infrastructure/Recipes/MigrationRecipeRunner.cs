@@ -72,8 +72,8 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         {
             Directory.CreateDirectory(Path.GetDirectoryName(workRoot)!);
             Step($"Cloning {context.GitUrl} into an isolated worktree…");
-            Repository.Clone(context.GitUrl, workRoot, GitAuth.Clone(_git.Token));
-            Step("Clone complete (operating on the default branch). Scanning for NuGet references…");
+            var checkedOut = GitOps.CloneWithFallback(context.GitUrl, workRoot, _git.Token, context.Branch);
+            Step($"Clone complete (branch '{checkedOut}'). Scanning for NuGet references…");
 
             var refs = NuGetProjectScanner.ScanPackageRefs(workRoot);
             Step($"Found {refs.Count} package reference(s) across the project files.");

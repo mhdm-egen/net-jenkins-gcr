@@ -28,19 +28,26 @@ COPY shared/Cicd.Messaging/ shared/Cicd.Messaging/
 RUN dotnet publish migration/CodeMigration.Api/CodeMigration.Api.csproj -c Release -o /app/publish --no-restore
 
 # --- runtime stage ---
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+# Uses the SDK image (not aspnet) on purpose: the engine shells out to `dotnet build` to verify an
+# upgrade and drive the AI fix-the-breaks pass, which needs the SDK. Git operations use LibGit2Sharp
+# (bundled native libs), so no `git` binary is required. Without the SDK, build-verify degrades to
+# "not verified" — switch this back to aspnet:10.0 if you never enable Migration:Recipe:VerifyBuild.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime
 WORKDIR /app
 
-# curl for the HEALTHCHECK; the aspnet base image doesn't include it.
+# curl for the HEALTHCHECK + a non-root user (the SDK image has no built-in 'app' user).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 1001 appuser
 
 COPY --from=build /app/publish .
 
-ENV ASPNETCORE_URLS=http://+:8080
+ENV ASPNETCORE_URLS=http://+:8080 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1
 EXPOSE 8080
-USER app
+USER appuser
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=5 \
     CMD curl -fsS http://localhost:8080/ || exit 1

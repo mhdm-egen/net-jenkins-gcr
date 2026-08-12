@@ -44,7 +44,7 @@ public static class MigrationEndpoints
                 body.RepositoryId,
                 body.RepositoryName ?? string.Empty,
                 body.GitUrl,
-                string.IsNullOrWhiteSpace(body.Branch) ? "main" : body.Branch!,
+                body.Branch?.Trim() ?? string.Empty,   // empty => the repo's default branch
                 body.Recipe,
                 string.IsNullOrWhiteSpace(body.TriggeredBy) ? "manual" : body.TriggeredBy!);
 

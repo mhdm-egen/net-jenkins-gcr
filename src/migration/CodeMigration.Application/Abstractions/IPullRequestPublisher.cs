@@ -7,6 +7,7 @@ public sealed record PublishRequest(
     Guid RunId,
     string RepositoryName,
     string GitUrl,
+    string? Branch,
     MigrationRecipeKind Recipe,
     string Summary,
     string? Diff,

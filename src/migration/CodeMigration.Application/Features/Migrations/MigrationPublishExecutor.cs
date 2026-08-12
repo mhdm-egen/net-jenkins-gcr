@@ -37,7 +37,7 @@ public sealed class MigrationPublishExecutor
                 : JsonSerializer.Deserialize<ChangedFile[]>(run.ChangedFilesJson) ?? Array.Empty<ChangedFile>();
 
             var result = await publisher.PublishAsync(new PublishRequest(
-                run.Id, run.RepositoryName, run.GitUrl, run.Recipe, run.Summary ?? string.Empty, run.Diff, changed), ct).ConfigureAwait(false);
+                run.Id, run.RepositoryName, run.GitUrl, run.Branch, run.Recipe, run.Summary ?? string.Empty, run.Diff, changed), ct).ConfigureAwait(false);
 
             run.PublishSucceeded(result.PrUrl, result.Note, clock.GetUtcNow());
             await uow.SaveChangesAsync(ct).ConfigureAwait(false);

@@ -45,12 +45,11 @@ public sealed class GitHubPullRequestPublisher : IPullRequestPublisher
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(work)!);
-            Repository.Clone(request.GitUrl, work, GitAuth.Clone(_options.Token));
+            // Clone the same branch the run reviewed — that's the PR base.
+            var baseBranch = GitOps.CloneWithFallback(request.GitUrl, work, _options.Token, request.Branch);
 
-            string baseBranch;
             using (var repo = new Repository(work))
             {
-                baseBranch = repo.Head.FriendlyName;
                 Commands.Checkout(repo, repo.CreateBranch(branch));
 
                 foreach (var f in request.ChangedFiles)

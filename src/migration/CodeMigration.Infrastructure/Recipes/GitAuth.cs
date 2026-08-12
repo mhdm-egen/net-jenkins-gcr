@@ -10,12 +10,15 @@ namespace CodeMigration.Infrastructure.Recipes;
 /// </summary>
 internal static class GitAuth
 {
-    /// <summary>Clone options carrying the token credentials (so private repos can be cloned).</summary>
-    public static CloneOptions Clone(string? token)
+    /// <summary>Clone options carrying the token credentials (so private repos can be cloned), and an
+    /// optional branch to check out (null/empty => the remote's default branch).</summary>
+    public static CloneOptions Clone(string? token, string? branch = null)
     {
         var options = new CloneOptions();
         if (Handler(token) is { } handler)
             options.FetchOptions.CredentialsProvider = handler;
+        if (!string.IsNullOrWhiteSpace(branch))
+            options.BranchName = branch.Trim();
         return options;
     }
 

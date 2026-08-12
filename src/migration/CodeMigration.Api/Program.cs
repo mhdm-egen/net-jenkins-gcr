@@ -78,6 +78,37 @@ if (builder.Configuration.GetValue<bool>("Database:AutoMigrate"))
     }
 }
 
+// Reap runs a previous process left mid-flight. The in-process executor doesn't survive a restart,
+// so a Running/Publishing run would otherwise hang forever — fail it cleanly so it can be re-run.
+// AwaitingReview runs are a passive, restart-safe pause and are left alone. Best-effort.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var db = scope.ServiceProvider.GetRequiredService<MigrationDbContext>();
+        var stuck = await db.MigrationRuns
+            .Where(r => r.Status == MigrationRunStatus.Running || r.Status == MigrationRunStatus.Publishing)
+            .ToListAsync();
+        if (stuck.Count > 0)
+        {
+            var now = TimeProvider.System.GetUtcNow();
+            foreach (var run in stuck)
+            {
+                if (run.Status == MigrationRunStatus.Running)
+                    run.Fail("Interrupted by a service restart — please re-run the migration.", null, now);
+                else
+                    run.PublishFailed("Interrupted by a service restart during delivery — please re-run the migration.", now);
+            }
+            await db.SaveChangesAsync();
+            app.Logger.LogWarning("Reaped {Count} interrupted migration run(s) on startup.", stuck.Count);
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Startup reaper skipped (database not ready?).");
+    }
+}
+
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 if (!app.Environment.IsDevelopment()) app.UseHttpsRedirection();
 

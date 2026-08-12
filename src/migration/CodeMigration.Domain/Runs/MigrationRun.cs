@@ -76,7 +76,7 @@ public sealed class MigrationRun : AggregateRoot<Guid>
         RepositoryId = repositoryId;
         RepositoryName = repositoryName?.Trim() ?? string.Empty;
         GitUrl = gitUrl.Trim();
-        Branch = string.IsNullOrWhiteSpace(branch) ? "main" : branch.Trim();
+        Branch = string.IsNullOrWhiteSpace(branch) ? string.Empty : branch.Trim();   // empty => repo default
         Recipe = recipe;
         TriggeredBy = string.IsNullOrWhiteSpace(triggeredBy) ? "manual" : triggeredBy.Trim();
         Status = MigrationRunStatus.Pending;
