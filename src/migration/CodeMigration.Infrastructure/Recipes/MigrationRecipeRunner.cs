@@ -30,6 +30,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
     private readonly IBuildVerifier _build;
     private readonly IAiInsightService _ai;
     private readonly RecipeOptions _options;
+    private readonly MigrationGitOptions _git;
     private readonly TimeProvider _clock;
     private readonly ILogger<MigrationRecipeRunner> _logger;
 
@@ -38,6 +39,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         IBuildVerifier build,
         IAiInsightService ai,
         RecipeOptions options,
+        MigrationGitOptions git,
         TimeProvider clock,
         ILogger<MigrationRecipeRunner> logger)
     {
@@ -45,6 +47,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         _build = build;
         _ai = ai;
         _options = options;
+        _git = git;
         _clock = clock;
         _logger = logger;
     }
@@ -69,7 +72,7 @@ public sealed class MigrationRecipeRunner : IMigrationRecipeRunner
         {
             Directory.CreateDirectory(Path.GetDirectoryName(workRoot)!);
             Step($"Cloning {context.GitUrl} into an isolated worktree…");
-            Repository.Clone(context.GitUrl, workRoot);
+            Repository.Clone(context.GitUrl, workRoot, GitAuth.Clone(_git.Token));
             Step("Clone complete (operating on the default branch). Scanning for NuGet references…");
 
             var refs = NuGetProjectScanner.ScanPackageRefs(workRoot);

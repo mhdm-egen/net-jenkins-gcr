@@ -45,7 +45,7 @@ public sealed class GitHubPullRequestPublisher : IPullRequestPublisher
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(work)!);
-            Repository.Clone(request.GitUrl, work);
+            Repository.Clone(request.GitUrl, work, GitAuth.Clone(_options.Token));
 
             string baseBranch;
             using (var repo = new Repository(work))
@@ -64,10 +64,7 @@ public sealed class GitHubPullRequestPublisher : IPullRequestPublisher
                 var sig = new Signature(_options.AuthorName, _options.AuthorEmail, DateTimeOffset.UtcNow);
                 repo.Commit($"chore(migration): {request.Recipe} for {request.RepositoryName}", sig, sig);
 
-                var push = new PushOptions();
-                if (hasToken)
-                    push.CredentialsProvider = (_, _, _) =>
-                        new UsernamePasswordCredentials { Username = "x-access-token", Password = _options.Token };
+                var push = new PushOptions { CredentialsProvider = GitAuth.Handler(_options.Token) };
                 repo.Network.Push(repo.Network.Remotes["origin"], $"refs/heads/{branch}:refs/heads/{branch}", push);
             }
 
