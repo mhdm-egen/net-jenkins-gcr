@@ -68,6 +68,12 @@ var pipelineRepoBranch = NexusParam("PipelineRepoBranch", "main");
 //   dotnet user-secrets set Parameters:AiApiKey <key>
 var aiApiKey = builder.AddParameter("AiApiKey", NexusParam("AiApiKey", ""), secret: true);
 
+// GitHub PAT for the code-migration engine's PR delivery. Empty => the engine still proposes
+// diffs; only the push/PR step soft-fails with a note. Set via user-secrets:
+//   dotnet user-secrets set Parameters:GitToken <token>
+// See docs/migration-git-token.md for how to create it.
+var gitToken = builder.AddParameter("GitToken", NexusParam("GitToken", ""), secret: true);
+
 // Slack Incoming Webhook for deploy notifications and the weekly DORA digest. Set via user-secrets:
 //   dotnet user-secrets set Parameters:SlackWebhookUrl <url>
 //
@@ -376,6 +382,8 @@ var migration = builder.AddProject<Projects.CodeMigration_Api>("migration-api")
     // still works). Token usage is metered to the ledger, same rule as every other AI caller.
     .WithEnvironment("Ai__ApiKey", aiApiKey)
     .WithEnvironment("Metering__Api__BaseUrl", metering.GetEndpoint("http"))
+    // GitHub PAT for PR delivery (empty => push/PR soft-fails; the diff proposal still works).
+    .WithEnvironment("Migration__Git__Token", gitToken)
     // Enable the build-verify + AI fix-the-breaks pass in the dev stack (set false to keep runs fast:
     // when on, each run clones + `dotnet build`s the repo, so runs take longer).
     .WithEnvironment("Migration__Recipe__VerifyBuild", "true");
