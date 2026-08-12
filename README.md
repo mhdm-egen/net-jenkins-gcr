@@ -231,6 +231,7 @@ See the full, PR-referenced catalog in **[docs/features.md](docs/features.md)**.
 | [docs/platform-pitch.md](docs/platform-pitch.md) | The leadership pitch deck — problem, DORA, ROI, adoption |
 | [docs/architecture.md](docs/architecture.md) | Full architecture, components, and diagrams |
 | [docs/features.md](docs/features.md) | Complete feature catalog, by area, with PR references |
+| [docs/migration-engine.md](docs/migration-engine.md) | AI migrations — upgrade a repo and deliver the change as a PR you review ([token setup](docs/migration-git-token.md)) |
 | [docs/getting-started.md](docs/getting-started.md) | Run it locally — setup, secrets, layout, commands |
 
 ---
