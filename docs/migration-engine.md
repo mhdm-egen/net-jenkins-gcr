@@ -7,6 +7,45 @@ request** you review and merge. You drive it entirely from the admin UI — **Ad
 Today's recipe is **NuGet modernization**: bump outdated NuGet packages to the newest stable version
 available in your feed, and (optionally) have AI fix any build breaks the upgrade causes.
 
+## How a migration flows
+
+```mermaid
+flowchart TD
+    UI["Cockpit UI<br/>Start migration"] --> REQ["migration-api<br/>run created — Pending"]
+
+    subgraph RUN["Running — the recipe (advisory)"]
+        direction TB
+        CLONE["Clone into a throwaway worktree<br/><i>branch selection · token auth for private repos</i>"]
+        BUMP["NuGet recipe<br/>scan projects → newest stable (Nexus / nuget.org) → bump"]
+        VERIFY{"Build-verify on?<br/><i>dotnet build — SDK image</i>"}
+        FIX["AI fix-the-breaks<br/><i>Opus rewrites failing files · metered</i>"]
+        DIFF["Proposed diff<br/>+ captured changed files"]
+        CLONE --> BUMP --> VERIFY
+        VERIFY -- "off / builds green" --> DIFF
+        VERIFY -- "breaks + AI key" --> FIX
+        FIX -- "rebuild" --> VERIFY
+    end
+
+    subgraph DELIVER["Publishing — delivery"]
+        direction TB
+        PUB["Re-apply the reviewed files<br/>onto a fresh clone"]
+        BRANCH["commit → branch → push<br/><i>token auth</i>"]
+        PR["Open GitHub pull request"]
+        PUB --> BRANCH --> PR
+    end
+
+    REQ --> CLONE
+    DIFF --> REVIEW["AwaitingReview<br/><i>durable pause · reaper recovers interrupted runs</i>"]
+    REVIEW -- "Reject" --> REJ["Rejected — nothing applied"]
+    REVIEW -- "Approve (in the cockpit)" --> PUB
+    PR --> DONE["Succeeded<br/>'View pull request' →"]
+    DONE --> MERGE["You review and merge the PR"]
+```
+
+*The engine spine (durable, restart-safe job states) carries every step; the **reaper** fails runs a
+crash left mid-flight so they can be re-run. Each labelled capability is independently configurable —
+see the table below.*
+
 ---
 
 ## What each step needs
